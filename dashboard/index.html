@@ -1,0 +1,408 @@
+<meta name="dash-one-writer">
+<meta name="dash-form" content="freeform">
+<style>
+  .jd { display: grid; gap: var(--cds-gap-xl); font-family: var(--font-anthropic-sans); color: var(--color-fg); }
+  .jd-head { display: grid; gap: var(--cds-gap-sm); }
+  .jd-title { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); margin: 0; }
+  .jd-titlebar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--cds-gap-md); }
+  .jd-tracker-link { display: inline-flex; align-items: center; gap: 6px; padding: var(--cds-pad-xs) var(--cds-pad-md); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-panel); color: var(--color-fg); text-decoration: none; font-size: var(--cds-font-size-body); font-weight: var(--cds-font-weight-medium); white-space: nowrap; }
+  .jd-tracker-link:hover { border-color: var(--color-fg-muted); }
+  .jd-tracker-link:focus-visible { outline: 2px solid var(--color-fg-muted); outline-offset: 2px; }
+  .jd-lede { margin: 0; color: var(--color-fg-muted); max-width: 70ch; }
+  .jd-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--cds-gap-md); }
+  .jd-tile { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); display: grid; gap: var(--cds-gap-xs); min-width: 0; }
+  .jd-tile-label { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); text-transform: uppercase; letter-spacing: .04em; }
+  .jd-tile-num { font-family: var(--font-anthropic-serif); font-size: var(--cds-font-size-title); font-variant-numeric: tabular-nums; }
+  .jd-tile-note { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .jd-section { display: grid; gap: var(--cds-gap-md); min-width: 0; }
+  .jd-section h2 { font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); margin: 0; }
+  .jd-sub { margin: 0; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+  .jd-controls { display: flex; flex-wrap: wrap; gap: var(--cds-gap-sm); align-items: center; }
+  .jd-controls label { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); display: flex; gap: var(--cds-gap-xs); align-items: center; }
+  .jd-scroll { overflow-x: auto; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); }
+  .jd-table { width: 100%; border-collapse: collapse; font-size: var(--cds-font-size-body); }
+  .jd-table th { text-align: left; font-weight: var(--cds-font-weight-medium); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); padding: var(--cds-pad-sm) var(--cds-pad-md); border-bottom: 1px solid var(--color-border-line); background: var(--color-panel); white-space: nowrap; }
+  .jd-table td { padding: var(--cds-pad-sm) var(--cds-pad-md); border-bottom: 1px solid var(--color-border-line); vertical-align: top; }
+  .jd-table tr:last-child td { border-bottom: 0; }
+  .jd-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .jd-role { min-width: 220px; }
+  .jd-role-title { font-weight: var(--cds-font-weight-medium); }
+  .jd-role-co { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+  .jd-fit { min-width: 200px; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+  .jd-pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: var(--cds-font-size-caption); white-space: nowrap; border: 1px solid var(--color-border-line); }
+  .jd-pill[data-kind="Apply"] { color: var(--color-ok); border-color: var(--color-ok); }
+  .jd-pill[data-kind="Apply with conditions"] { color: var(--color-warn); border-color: var(--color-warn); }
+  .jd-pill[data-kind="Referral only"] { color: var(--color-fg); }
+  .jd-pill[data-kind="Skip"] { color: var(--color-fg-muted); }
+  .jd-score-hi { color: var(--color-ok); font-weight: var(--cds-font-weight-medium); }
+  .jd-empty { color: var(--color-fg-muted); padding: var(--cds-pad-md); }
+  .jd-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--cds-gap-xl); }
+  .jd-bars { min-height: 140px; position: relative; }
+  .jd-bars svg { display: block; width: 100%; }
+  .jd-bars text { fill: var(--cds-text-secondary); font-size: var(--cds-font-size-caption); }
+  .jd-card { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); display: grid; gap: var(--cds-gap-sm); }
+  .jd-kv { display: grid; grid-template-columns: max-content 1fr; gap: var(--cds-gap-xs) var(--cds-gap-md); margin: 0; }
+  .jd-kv dt { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+  .jd-kv dd { margin: 0; }
+  .jd-mode { font-weight: var(--cds-font-weight-medium); }
+  .jd-fail { color: var(--color-bad); }
+  .jd-foot { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); margin: 0; }
+  .jd-foot a, .jd-table a { color: inherit; }
+  /* Sortable, resizable grid: click a heading to sort, drag its right edge to resize */
+  .jd-grid-table { width: auto; min-width: 100%; }
+  .jd-grid-table th { padding: 0; vertical-align: bottom; }
+  .jd-th { resize: horizontal; overflow: hidden; min-width: 56px; padding: var(--cds-pad-sm) var(--cds-pad-md); box-sizing: border-box; }
+  .jd-sort { all: unset; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; color: inherit; font: inherit; }
+  .jd-sort:focus-visible { outline: 2px solid var(--color-fg-muted); outline-offset: 2px; border-radius: 2px; }
+  .jd-sort::after { content: "\2195"; opacity: .35; font-size: .9em; }
+  th[aria-sort="ascending"] .jd-sort::after { content: "\2191"; opacity: 1; }
+  th[aria-sort="descending"] .jd-sort::after { content: "\2193"; opacity: 1; }
+  th[aria-sort="ascending"] .jd-sort, th[aria-sort="descending"] .jd-sort { color: var(--color-fg); }
+  .jd-date { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+</style>
+
+<div class="jd">
+  <header class="jd-head" id="overview">
+    <div class="jd-titlebar">
+      <h1 class="jd-title">Job Search Dashboard</h1>
+      <a class="jd-tracker-link" href="YOUR_TRACKER_URL" target="_blank" rel="noopener">Open tracker <span aria-hidden="true">&#8599;</span></a>
+    </div>
+    <p class="jd-lede" data-draw="lede">—</p>
+  </header>
+
+  <div class="jd-tiles" id="headline">
+    <div class="jd-tile">
+      <span class="jd-tile-label">Roles found</span>
+      <span class="jd-tile-num dash-skeleton" data-draw="tracked" data-source="summary" data-field="tracked">—</span>
+      <span class="jd-tile-note">All roles scored so far</span>
+    </div>
+    <div class="jd-tile">
+      <span class="jd-tile-label">Worth applying</span>
+      <span class="jd-tile-num dash-skeleton" data-draw="apply" data-source="summary" data-field="apply">—</span>
+      <span class="jd-tile-note">Apply, or apply with conditions</span>
+    </div>
+    <div class="jd-tile">
+      <span class="jd-tile-label">Referral only</span>
+      <span class="jd-tile-num dash-skeleton" data-draw="referral" data-source="summary" data-field="referral">—</span>
+      <span class="jd-tile-note">Pursue through a contact</span>
+    </div>
+    <div class="jd-tile">
+      <span class="jd-tile-label">In motion</span>
+      <span class="jd-tile-num dash-skeleton" data-draw="active" data-source="summary" data-field="active">—</span>
+      <span class="jd-tile-note">Applying, applied, interviewing or offer</span>
+    </div>
+  </div>
+
+  <section class="jd-section" id="roles">
+    <h2>Roles</h2>
+    <p class="jd-sub">Newest first, then highest score. Click a heading to sort, again to reverse; drag a heading's right edge to resize. Set Status and My Notes in the <a href="YOUR_TRACKER_URL" target="_blank" rel="noopener">tracker</a>; this page reads it live.</p>
+    <div class="jd-controls">
+      <label for="jd-rec">Recommendation
+        <select class="dash-select" id="jd-rec">
+          <option value="">All</option>
+          <option value="worth">Worth applying</option>
+          <option value="Apply">Apply</option>
+          <option value="Apply with conditions">Apply with conditions</option>
+          <option value="Referral only">Referral only</option>
+          <option value="Skip">Skip</option>
+        </select>
+      </label>
+      <label for="jd-status">Status
+        <select class="dash-select" id="jd-status">
+          <option value="">All</option>
+          <option value="New">New</option>
+          <option value="Reviewing">Reviewing</option>
+          <option value="Applying">Applying</option>
+          <option value="Applied">Applied</option>
+          <option value="Interviewing">Interviewing</option>
+          <option value="Offer">Offer</option>
+          <option value="Rejected">Rejected</option>
+          <option value="Passed">Passed</option>
+          <option value="Closed">Closed</option>
+        </select>
+      </label>
+    </div>
+    <div class="jd-scroll">
+      <table class="jd-table jd-grid-table" data-source="roles" data-row-key="Dedup Key">
+        <thead>
+          <tr>
+            <th data-field="Title" data-sort="Title" aria-sort="none"><div class="jd-th" style="width:260px"><button type="button" class="jd-sort">Role</button></div></th>
+            <th data-field="Date Found" data-sort="Date Found" aria-sort="descending"><div class="jd-th"><button type="button" class="jd-sort">Found</button></div></th>
+            <th data-field="Overall" data-sort="Overall" aria-sort="none" class="jd-num"><div class="jd-th"><button type="button" class="jd-sort">Overall</button></div></th>
+            <th data-field="Cold" data-sort="Cold" aria-sort="none" class="jd-num"><div class="jd-th"><button type="button" class="jd-sort">Cold</button></div></th>
+            <th data-field="Warm" data-sort="Warm" aria-sort="none" class="jd-num"><div class="jd-th"><button type="button" class="jd-sort">Warm</button></div></th>
+            <th data-field="Recommendation" data-sort="Recommendation" aria-sort="none"><div class="jd-th"><button type="button" class="jd-sort">Call</button></div></th>
+            <th data-field="Status" data-sort="Status" aria-sort="none"><div class="jd-th"><button type="button" class="jd-sort">Status</button></div></th>
+            <th data-field="Salary" data-sort="Salary" aria-sort="none"><div class="jd-th"><button type="button" class="jd-sort">Salary</button></div></th>
+            <th data-field="Location" data-sort="Location" aria-sort="none"><div class="jd-th"><button type="button" class="jd-sort">Location</button></div></th>
+            <th data-field="Fit Summary" data-sort="Fit Summary" aria-sort="none"><div class="jd-th" style="width:320px"><button type="button" class="jd-sort">Why</button></div></th>
+            <th data-field="Link"><div class="jd-th">Posting</div></th>
+          </tr>
+        </thead>
+        <tbody data-draw="rolesBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="jd-grid2">
+    <section class="jd-section" id="calls">
+      <h2>Recommendations</h2>
+      <p class="jd-sub">How every scored role came out.</p>
+      <div class="jd-bars" data-draw="bars" data-source="byRec"></div>
+    </section>
+
+    <section class="jd-section" id="engine">
+      <h2>Search engine</h2>
+      <div class="jd-card">
+        <dl class="jd-kv">
+          <dt>Evaluator</dt>
+          <dd><span class="jd-mode" data-draw="mode" data-source="settings" data-field="Value" data-where="Setting=Evaluator%20mode">—</span></dd>
+          <dt>Model</dt>
+          <dd data-draw="model" data-source="settings" data-field="Value" data-where="Setting=Model">—</dd>
+          <dt>Schedule</dt>
+          <dd data-draw="schedule" data-source="settings" data-field="Value" data-where="Setting=Schedule">—</dd>
+          <dt>Last run</dt>
+          <dd><span data-draw="lastRun" data-source="runs" data-field="Run At" data-row="0">—</span> <span data-draw="lastResult" data-source="runs" data-field="Result" data-row="0">—</span></dd>
+        </dl>
+        <p class="jd-foot">Plan mode scores postings in a Claude session on your subscription at no extra cost. API mode scores through the Claude API and is billed per posting. Switch it in config/settings.toml in the repository.</p>
+      </div>
+    </section>
+  </div>
+
+  <section class="jd-section" id="runs">
+    <h2>Run history</h2>
+    <p class="jd-sub">Each scheduled search. Companies that fail or get skipped catch up on their next run.</p>
+    <div class="jd-scroll">
+      <table class="jd-table" data-source="runs" data-row-key="Run At">
+        <thead>
+          <tr>
+            <th data-field="Run At">Run</th>
+            <th data-field="Result">Result</th>
+            <th data-field="Fetched" class="jd-num">Postings read</th>
+            <th data-field="New" class="jd-num">New</th>
+            <th data-field="Added" class="jd-num">Added</th>
+            <th data-field="Failed Sources">Missed sources</th>
+          </tr>
+        </thead>
+        <tbody data-draw="runsBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <p class="jd-foot">Data comes live from the <a href="YOUR_TRACKER_URL">Job Search Tracker</a> Sheet, which each scheduled run updates.</p>
+</div>
+
+<script>
+  // The tracker Sheet's tabs arrive as readCells answers; read.sheet turns them into rows.
+  dash.loader('roles', { description: 'Rows of the Roles tab, first row as column names', fn: ({ answer, read }) => read.sheet(answer) });
+  dash.loader('runs', { description: 'Rows of the Run Log tab, first row as column names', fn: ({ answer, read }) => read.sheet(answer) });
+  dash.loader('settings', { description: 'Rows of the Settings tab, first row as column names', fn: ({ answer, read }) => read.sheet(answer) });
+
+  dash.calc('summary', {
+    title: 'Headline counts',
+    description: 'Roles found, worth applying, referral only, and roles in motion, counted from the Roles tab.',
+    inputs: ['roles'],
+    fn: (roles) => {
+      const rec = (r) => String(r['Recommendation'] || '');
+      const st = (r) => String(r['Status'] || '');
+      return [{
+        tracked: roles.length,
+        apply: roles.filter((r) => rec(r) === 'Apply' || rec(r) === 'Apply with conditions').length,
+        referral: roles.filter((r) => rec(r) === 'Referral only').length,
+        active: roles.filter((r) => ['Applying', 'Applied', 'Interviewing', 'Offer'].includes(st(r))).length,
+      }];
+    },
+  });
+
+  dash.calc('byRec', {
+    title: 'Roles by recommendation',
+    description: 'Count of roles for each recommendation in the Roles tab.',
+    inputs: ['roles'],
+    fn: (roles) => ['Apply', 'Apply with conditions', 'Referral only', 'Skip'].map((label) => ({
+      Recommendation: label,
+      Roles: roles.filter((r) => String(r['Recommendation'] || '') === label).length,
+    })),
+  });
+
+  window.jdFilter = { rec: '', status: '' };
+  document.querySelectorAll('#jd-rec').forEach((el) => el.addEventListener('change', () => { window.jdFilter.rec = el.value; dash.draw('rolesBody'); }));
+  document.querySelectorAll('#jd-status').forEach((el) => el.addEventListener('change', () => { window.jdFilter.status = el.value; dash.draw('rolesBody'); }));
+
+  // Sorting: newest first, then highest Overall, until a heading is clicked.
+  // A click sorts by that column; clicking it again reverses the order.
+  window.jdSort = { key: 'Date Found', dir: 'desc' };
+  const jdHeads = () => document.querySelectorAll('#roles th[data-sort]');
+  jdHeads().forEach((th) => {
+    th.querySelectorAll('.jd-sort').forEach((btn) => btn.addEventListener('click', () => {
+      const key = th.dataset.sort;
+      const s = window.jdSort;
+      const textCols = ['Title', 'Status', 'Location', 'Fit Summary'];
+      window.jdSort = s.key === key ? { key, dir: s.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: textCols.includes(key) ? 'asc' : 'desc' };
+      jdHeads().forEach((h) => h.setAttribute('aria-sort', h.dataset.sort === key ? (window.jdSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'));
+      dash.draw('rolesBody');
+    }));
+  });
+</script>
+
+<script>
+  const jdNum = (v) => { if (v && typeof v === 'object' && 'number' in v) v = v.number; const n = typeof v === 'number' ? v : parseFloat(v); return Number.isFinite(n) ? n : null; };
+  const jdFmt = (v) => { const n = jdNum(v); return n === null ? '' : (Math.round(n * 10) / 10).toFixed(1).replace(/\.0$/, ''); };
+  const jdWhen = (v) => {
+    if (!v) return '';
+    const s = typeof v === 'object' && v.dateTime ? v.dateTime : String(v);
+    const d = new Date(s.length === 19 ? s : s);
+    if (isNaN(d)) return s;
+    return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  };
+  const jdText = (v) => (v === null || v === undefined) ? '' : (typeof v === 'object' ? String(v.shown ?? v.dateTime ?? v.date ?? v.value ?? '') : String(v).replace(/^'/, ''));
+  const jdSkel = (el, s) => el.classList.toggle('dash-skeleton', s === 'loading');
+
+  for (const key of ['tracked', 'apply', 'referral', 'active']) {
+    dash.draw(key, (el) => {
+      const s = dash.data('summary');
+      jdSkel(el, s.status === 'loading' || (s.status === 'ok' && !s.data));
+      el.textContent = s.status === 'ok' && s.data && s.data[0] ? String(s.data[0][key]) : '—';
+    });
+  }
+
+  dash.draw('lede', (el) => {
+    const s = dash.data('summary');
+    const r = dash.data('runs');
+    if (s.status !== 'ok' || !s.data || !s.data[0]) { el.textContent = s.status === 'error' ? 'The tracker Sheet could not be read.' : '—'; return; }
+    const c = s.data[0];
+    let text = c.tracked === 1 ? '1 role scored so far' : `${c.tracked} roles scored so far`;
+    text += c.apply ? `, ${c.apply} worth applying.` : ', none worth a cold application yet.';
+    if (r.status === 'ok' && r.data.length) {
+      const last = r.data[0];
+      text += ` Last search ${jdWhen(last['Run At'])} (${jdText(last['Result']).toLowerCase()}).`;
+    }
+    el.textContent = text;
+  });
+
+  dash.draw('rolesBody', (tbody) => {
+    const d = dash.data('roles');
+    tbody.replaceChildren();
+    const msg = (t) => { const tr = tbody.insertRow(); const td = tr.insertCell(); td.colSpan = 11; td.className = 'jd-empty'; td.textContent = t; };
+    if (d.status === 'loading') { msg('Loading roles from the tracker Sheet.'); return; }
+    if (d.status === 'error') { msg('The Roles tab could not be read.'); return; }
+    if (d.status !== 'ok') { msg('Waiting for access to the tracker Sheet.'); return; }
+    const f = window.jdFilter || { rec: '', status: '' };
+    const rows = d.data.filter((r) => {
+      const rec = jdText(r['Recommendation']);
+      if (f.rec === 'worth' && !(rec === 'Apply' || rec === 'Apply with conditions')) return false;
+      if (f.rec && f.rec !== 'worth' && rec !== f.rec) return false;
+      if (f.status && jdText(r['Status']) !== f.status) return false;
+      return true;
+    });
+    if (!d.data.length) { msg('No roles yet. The next scheduled search adds them here.'); return; }
+    if (!rows.length) { msg('No roles match these filters.'); return; }
+    // Sort a copy by the chosen column; ties fall back to newest, then highest Overall
+    const s = window.jdSort || { key: 'Date Found', dir: 'desc' };
+    const num = ['Overall', 'Cold', 'Warm'];
+    const recRank = { 'Apply': 4, 'Apply with conditions': 3, 'Referral only': 2, 'Skip': 1 };
+    const salaryMid = (r) => {
+      const n = (jdText(r['Salary']).match(/\d[\d,]*/g) || []).map((x) => +x.replace(/,/g, '')).filter((x) => x > 1000);
+      return n.length ? n.reduce((a, b) => a + b, 0) / n.length : null;
+    };
+    const val = (r, key) => {
+      if (num.includes(key)) return jdNum(r[key]);
+      if (key === 'Salary') return salaryMid(r);
+      if (key === 'Recommendation') return recRank[jdText(r[key])] ?? 0;
+      if (key === 'Title') return (jdText(r['Title']) + ' ' + jdText(r['Company'])).toLowerCase();
+      return jdText(r[key]).toLowerCase();
+    };
+    const cmp = (a, b) => {
+      if (a === b) return 0;
+      if (a === null || a === '') return 1;           // blanks always last
+      if (b === null || b === '') return -1;
+      return typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b));
+    };
+    const sorted = rows.slice().sort((a, b) => {
+      const va = val(a, s.key), vb = val(b, s.key);
+      let c = cmp(va, vb);
+      if (c && va !== null && va !== '' && vb !== null && vb !== '' && s.dir === 'desc') c = -c;
+      if (c) return c;
+      return cmp(val(b, 'Date Found'), val(a, 'Date Found')) || cmp(jdNum(b['Overall']), jdNum(a['Overall']));
+    });
+    for (const r of sorted) {
+      const tr = tbody.insertRow();
+      tr.dataset.key = encodeURIComponent(jdText(r['Dedup Key']));
+      const role = tr.insertCell(); role.className = 'jd-role';
+      const t = document.createElement('div'); t.className = 'jd-role-title'; t.textContent = jdText(r['Title']);
+      const co = document.createElement('div'); co.className = 'jd-role-co'; co.textContent = jdText(r['Company']);
+      role.append(t, co);
+      const found = tr.insertCell(); found.className = 'jd-date'; found.textContent = jdText(r['Date Found']);
+      for (const k of ['Overall', 'Cold', 'Warm']) {
+        const td = tr.insertCell(); td.className = 'jd-num'; td.textContent = jdFmt(r[k]);
+        if ((jdNum(r[k]) ?? 0) >= 7) td.classList.add('jd-score-hi');
+      }
+      const recTd = tr.insertCell();
+      const pill = document.createElement('span'); pill.className = 'jd-pill'; pill.dataset.kind = jdText(r['Recommendation']); pill.textContent = jdText(r['Recommendation']);
+      recTd.append(pill);
+      tr.insertCell().textContent = jdText(r['Status']);
+      tr.insertCell().textContent = jdText(r['Salary']) || jdText(r['Salary Flag']);
+      tr.insertCell().textContent = jdText(r['Location']);
+      const fit = tr.insertCell(); fit.className = 'jd-fit'; fit.textContent = jdText(r['Fit Summary']);
+      const linkTd = tr.insertCell();
+      const url = jdText(r['Link']);
+      if (/^https?:\/\//.test(url)) { const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Open'; linkTd.append(a); }
+    }
+  });
+
+  dash.draw('bars', (el) => {
+    const d = dash.data('byRec');
+    el.replaceChildren();
+    if (d.status !== 'ok' || !d.data) { el.textContent = d.status === 'error' ? 'Could not count recommendations.' : '—'; return; }
+    const data = d.data;
+    const w = el.clientWidth || 320, rowH = 30, labelW = 150, h = data.length * rowH + 8;
+    const max = Math.max(1, d3.max(data, (x) => x.Roles));
+    const x = d3.scaleLinear().domain([0, max]).range([0, Math.max(40, w - labelW - 40)]);
+    const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${w} ${h}`).attr('height', h)
+      .attr('role', 'img').attr('aria-label', 'Roles by recommendation: ' + data.map((r) => `${r.Recommendation} ${r.Roles}`).join(', '));
+    const g = svg.selectAll('g').data(data).join('g').attr('transform', (_, i) => `translate(0,${i * rowH + 4})`);
+    g.append('text').attr('x', 0).attr('y', rowH / 2).attr('dy', '0.35em').text((r) => r.Recommendation);
+    g.append('rect').attr('x', labelW).attr('y', 5).attr('height', rowH - 12).attr('rx', 3)
+      .attr('width', (r) => Math.max(2, x(r.Roles))).style('fill', dash.colors[0]);
+    g.append('text').attr('x', (r) => labelW + Math.max(2, x(r.Roles)) + 6).attr('y', rowH / 2).attr('dy', '0.35em')
+      .attr('data-source', 'byRec').attr('data-field', 'Roles').attr('data-where', (r) => 'Recommendation=' + encodeURIComponent(r.Recommendation))
+      .text((r) => r.Roles);
+  });
+
+  const jdSetting = (name) => (el) => {
+    const d = dash.data('settings');
+    if (d.status !== 'ok') { el.textContent = '—'; return; }
+    const row = d.data.find((r) => jdText(r['Setting']) === name);
+    el.textContent = row ? jdText(row['Value']) : '—';
+  };
+  dash.draw('mode', jdSetting('Evaluator mode'));
+  dash.draw('model', jdSetting('Model'));
+  dash.draw('schedule', jdSetting('Schedule'));
+
+  dash.draw('lastRun', (el) => {
+    const d = dash.data('runs');
+    el.textContent = d.status === 'ok' && d.data.length ? jdWhen(d.data[0]['Run At']) : '—';
+  });
+  dash.draw('lastResult', (el) => {
+    const d = dash.data('runs');
+    const v = d.status === 'ok' && d.data.length ? jdText(d.data[0]['Result']) : '';
+    el.textContent = v ? `(${v})` : '';
+    el.classList.toggle('jd-fail', v === 'Failed');
+  });
+
+  dash.draw('runsBody', (tbody) => {
+    const d = dash.data('runs');
+    tbody.replaceChildren();
+    const msg = (t) => { const tr = tbody.insertRow(); const td = tr.insertCell(); td.colSpan = 6; td.className = 'jd-empty'; td.textContent = t; };
+    if (d.status === 'loading') { msg('Loading run history.'); return; }
+    if (d.status !== 'ok') { msg('The Run Log tab could not be read.'); return; }
+    if (!d.data.length) { msg('No runs recorded yet.'); return; }
+    for (const r of d.data.slice(0, 15)) {
+      const tr = tbody.insertRow();
+      tr.dataset.key = encodeURIComponent(jdText(r['Run At']));
+      tr.insertCell().textContent = jdWhen(r['Run At']);
+      const res = tr.insertCell(); res.textContent = jdText(r['Result']); if (jdText(r['Result']) === 'Failed') res.className = 'jd-fail';
+      for (const k of ['Fetched', 'New', 'Added']) { const td = tr.insertCell(); td.className = 'jd-num'; td.textContent = jdFmt(r[k]); }
+      tr.insertCell().textContent = jdText(r['Failed Sources']) || 'None';
+    }
+  });
+</script>

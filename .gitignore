@@ -1,0 +1,10 @@
+out/
+out_fetch.log
+data/
+logs/
+__pycache__/
+*.pyc
+*.tmp
+.env
+.venv/
+.claude/settings.local.json

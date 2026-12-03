@@ -1,0 +1,93 @@
+# Job Finder
+
+An AI assisted job search assistant. It reads open roles straight from
+employers' own job systems, screens them against a job seeker's hard
+requirements, and has Claude score the survivors with the same rubric a person
+would use by hand. Results land in a tracker and a live dashboard.
+
+I built it with Claude Code as a working tool for my own senior product search
+and as a hands on product build. This public version runs on a fictional
+example profile (`profiles/example/`); everything personal stays private.
+
+## The problem
+A senior product search means reading hundreds of postings to find the few
+worth tailoring materials for. By hand that is hours a week, and the judgment
+is inconsistent from one day to the next. My first automated attempt searched
+job boards through a browser and kept breaking: sign in walls, rate limits,
+and runs that failed whenever the computer went to sleep.
+
+## What it does
+1. **Finds roles** from 200+ companies' own job systems (Greenhouse, Ashby,
+   Lever, Workable, iCIMS and Workday), three times a day, in the cloud.
+2. **Screens them in code** for the clear cut rules: title and level, posting
+   date, remote or commutable location, pay floor, roles already applied to,
+   and job aggregators.
+3. **Scores the rest with Claude** against the job seeker's confirmed
+   experience: overall fit, odds of a cold application, odds with a referral,
+   gaps sorted into three kinds, and a recommendation with a salary ask.
+4. **Tracks everything** in a spreadsheet the job seeker owns (Status and
+   notes are never overwritten) and a dashboard that reads it live.
+
+## Product decisions
+| Decision | Why |
+|---|---|
+| Read employers' own job systems instead of scraping job boards | Structured feeds with full descriptions and real pay ranges, links to the employer's posting, and no blocking. Most board listings are copies of these postings anyway. |
+| Work within each site's limits | Requests identify as this tool. When a site refuses automated access, the answer is a different source, not a disguise. |
+| Filter in code first, then ask Claude | Code is free and predictable for clear rules. Model judgment is spent only on postings that could plausibly fit. |
+| One rubric for every path | A posting pasted into chat and one found by a scheduled run get the same scoring, so scores are comparable over time. |
+| Two evaluator modes behind one switch | `plan` scores inside a Claude session on an existing subscription at no extra cost. `api` calls the Claude API for fully unattended runs. Same prompt either way. |
+| Everything personal lives in one profile folder | The engine is reusable. A new job seeker copies `profiles/_template/` and edits text files. |
+| Judge pay at the midpoint, and treat individual contributor roles as a step down for a people leader | These two rules came from comparing early scores with my own hand evaluations. A range whose top clears the floor can still offer well under target. |
+| Only confirmed experience counts | The evaluator never invents experience, metrics or frameworks; anything unconfirmed is listed as a gap to close. |
+
+## What did not work, and what replaced it
+- **LinkedIn and Indeed.** LinkedIn refuses automated searches that identify
+  themselves, and Indeed blocks them outright. Logging in or disguising
+  requests would break their terms, so the tool reads employers directly
+  instead and treats boards as out of scope.
+- **Workday from the cloud.** Workday throttles data center networks (both the
+  Claude cloud and GitHub's runners), but answers a home connection. So a small
+  windowless task on a home PC reads the Workday companies before each cloud run
+  and saves the results to `data/workday_cache.json`, which the cloud run
+  scores. If the PC is asleep, those companies simply wait.
+- **One lookback window for everything.** A company that failed or was
+  rate limited silently lost postings. Each company now keeps its own window,
+  and a company's first search looks back 30 days, narrowed automatically if
+  it would flood the run.
+
+## How it works
+```
+companies.toml --> fetch feeds (6 job systems) --> title and level --> posting date
+                                                                           |
+tracker <-- record <-- Claude scores (rubric + profile) <-- dedup <-- location, pay, already applied
+   |
+dashboard (reads the tracker live)
+```
+
+## Run it
+Python 3.11 or newer. The pipeline uses only the standard library.
+```
+python -m jobfinder fetch --lookback-hours 72   # find new postings for the example profile
+python -m jobfinder context                     # the evaluator prompt (rubric + profile)
+python -m jobfinder batch 1                     # candidates 15 at a time, for scoring in a Claude session
+python -m jobfinder record                      # merge scores into data/roles.csv
+python -m jobfinder run                         # everything, scoring through the Claude API
+python -m jobfinder workday                     # refresh the Workday cache from a home connection
+```
+API mode needs `pip install -r requirements-api.txt` and an Anthropic API key.
+
+To make it your own, copy `profiles/_template/` to `profiles/<you>/`, fill in
+the files, list your companies, and set `active_profile` in
+`config/settings.toml`.
+
+## Layout
+- `jobfinder/`: fetchers, filters, dedup, windows, the Workday cache, recording
+- `evaluator/`: the scoring rubric and its JSON schema
+- `profiles/example/`: a fictional job seeker; `profiles/_template/` to start your own
+- `dashboard/`: the live dashboard page
+- `CLAUDE.md`: the procedure a scheduled Claude run follows
+
+## Built with
+Claude Code (Claude Opus) for design and implementation, Claude scheduled cloud
+runs for the searches, a Claude Sheet as the tracker, and a Claude dashboard
+artifact for the live view.

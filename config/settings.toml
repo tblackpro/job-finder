@@ -1,0 +1,25 @@
+# App settings.
+
+# Which folder under profiles/ is active.
+active_profile = "example"
+
+# Time zone for run times and the tracker (IANA name); offset used only if
+# the zone database is missing (Windows without tzdata).
+time_zone = "America/Denver"
+utc_offset_hours = -7
+
+[tracker]
+# Optional cloud tracker: a Claude Sheet that scheduled runs write to through
+# the Claude Docs connector (see CLAUDE.md). Leave blank to use data/roles.csv only.
+sheet_id = ""
+sheet_url = ""
+
+[evaluator]
+# "plan": a Claude session (scheduled cloud run or chat) does the evaluating,
+#         covered by a Claude subscription. No API key, no extra cost.
+# "api":  the code calls the Claude API directly. Needs ANTHROPIC_API_KEY,
+#         billed per use. Lets the pipeline run anywhere without a session.
+mode = "plan"
+api_model = "claude-opus-5-5"
+api_effort = "medium"          # low | medium | high
+api_max_postings_per_run = 40  # spending guard for API mode

@@ -1,0 +1,127 @@
+# Deterministic prefilters. These run in code before any AI evaluation,
+# so they should only drop postings that are clearly out. Borderline cases
+# pass through and the evaluator decides.
+
+[location]
+home = "Denver, CO"
+remote_us_ok = true
+# Cities within commuting distance. A hybrid or onsite posting must mention one.
+local_cities = [
+  "Denver", "Aurora", "Lakewood", "Englewood", "Greenwood Village", "Centennial",
+  "Littleton", "Broomfield", "Westminster", "Arvada", "Golden", "Boulder",
+  "Louisville", "Highlands Ranch", "Lone Tree",
+]
+# A local city counts only alongside one of these (city names repeat across states).
+local_states = ["co", "colorado"]
+# Remote roles tied to these countries or regions fail.
+non_us_markers = [
+  "canada", "united kingdom", " uk", "london", "ireland", "dublin", "india",
+  "bangalore", "bengaluru", "hyderabad", "pune", "germany", "berlin", "france",
+  "paris", "spain", "madrid", "portugal", "lisbon", "netherlands", "amsterdam",
+  "poland", "romania", "brazil", "mexico", "argentina", "colombia", "philippines",
+  "singapore", "australia", "sydney", "japan", "tokyo", "israel", "tel aviv",
+  "emea", "apac", "latam", "europe", "toronto", "vancouver", "montreal",
+]
+
+[salary]
+floor = 170000
+target_min = 190000
+target_max = 230000
+# Titles that count as a salary signal when no pay is posted.
+signal_titles = ["vice president", "vp", "chief", "head of product"]
+
+[title]
+# A title must match at least one function term (case insensitive, whole words).
+function_terms = [
+  "product", "chief of staff", "customer success", "client delivery",
+  "implementation", "portfolio management", "product operations",
+  "business operations", "chief operating officer", "coo", "general manager",
+  "client services", "solutions delivery", "client delivery",
+]
+# And at least one seniority term.
+seniority_terms = [
+  "senior", "sr", "principal", "staff", "lead", "group", "director",
+  "head", "vp", "vice president", "chief", "cpo", "executive director",
+  "associate director",
+]
+# Any of these drops the posting outright.
+exclude_terms = [
+  "engineer", "engineering manager", "developer", "designer", "design manager",
+  "product design", "design lead",
+  "scientist", "intern", "internship", "associate product manager", "apm",
+  "product owner", "sales", "account executive", "account manager",
+  "marketing manager", "product marketing", "marketer", "specialist", "recruiter",
+  "attorney", "counsel", "nurse", "pharmacist", "physician", "technician",
+  "analyst", "accountant", "controller", "buyer", "merchant", "store",
+  "warehouse", "driver", "supply chain", "manufacturing", "field service",
+  "teacher", "tutor", "coach", "therapist", "medical director",
+]
+
+[search]
+# Used by sources that need search text (Workday, SmartRecruiters). Keep this
+# list short: each term is a separate request per company, and title filters
+# do the narrowing afterward.
+terms = [
+  "product", "chief of staff", "customer success", "implementation",
+  "portfolio management",
+]
+# How far back to look when there is no previous run.
+default_lookback_hours = 24
+# Overlap added to the gap since each company's last successful search.
+overlap_hours = 2
+# A company that keeps failing is searched back at most this far.
+max_catchup_days = 7
+# A company's first successful search looks back this far, narrowed (21, 14, 10, 7,
+# 5, 3, 2, 1 days) until it has at most new_company_max_matches title matches
+# and at most new_company_max_jobs postings in the window.
+new_company_lookback_days = 30
+new_company_max_matches = 100
+new_company_max_jobs = 1000
+max_new_per_run = 100
+# Time budget for the slow Workday searches. Companies not reached are logged
+# as skipped and covered by the next run's lookback.
+workday_minutes = 6
+# Workday limits how often it is asked: each run searches this many Workday
+# companies, the ones searched longest ago first.
+workday_per_run = 3
+# Where Workday postings come from. "cache": a job on the user's PC reads
+# Workday (data center networks are throttled) and saves data/workday_cache.json;
+# cloud runs read that file. "live": each run calls Workday directly.
+workday_source = "live"
+
+[boards]
+# Aggregators and staffing firms that repost other companies' jobs, often
+# hiding the employer. The profile's rule is to apply on the employer's site.
+exclude_companies = [
+  "Jobgether", "SoTalent", "Lensa", "Dice", "Jobot", "CyberCoders", "Crossover",
+  "Insight Global", "TEKsystems", "Robert Half", "Actalent", "Motion Recruitment",
+  "Hirebridge", "Talentify", "ZipRecruiter", "Jobs via Dice", "Recruiting from Scratch",
+  "Divulgavagas", "Jobleads", "Hired", "Turing", "Toptal", "BairesDev", "Mondo",
+  "Kforce", "Randstad", "Adecco", "Aerotek", "Apex Systems", "Beacon Hill",
+]
+
+# Job boards: a safety net for companies whose own job sites are not in
+# companies.toml. LinkedIn's guest search is paced and capped because LinkedIn
+# throttles automated traffic. Roles from companies searched directly are
+# skipped here, so the employer's own posting is always preferred.
+[boards.linkedin]
+# Off since Dec 3, 2026: LinkedIn refuses automated searches that identify
+# themselves, and disguising them is not an option. Replace with LinkedIn and
+# Indeed job alert emails (or an aggregator API) rather than re-enabling.
+enabled = false
+remote_queries = [
+  "director product management healthcare",
+  "head of product healthcare",
+  "vice president product healthcare",
+  "director product life sciences",
+  "director product clinical trials",
+  "director product payments",
+  "director product management SaaS",
+]
+local = "Denver, Colorado"
+local_miles = 50
+local_queries = ["director product", "head of product", "product management"]
+max_pages = 2          # 10 results a page, per query and location
+pace_seconds = 10      # wait between LinkedIn requests
+minutes = 6            # time budget for searching
+max_candidates = 30    # newest new title matches kept per run

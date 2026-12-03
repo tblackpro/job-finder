@@ -1,0 +1,317 @@
+"""Fetch postings from every enabled company, filter, and dedup.
+
+Writes out/candidates.json: the postings that still need an evaluation.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+from . import filters as F
+from .config import OUT, Profile, load_settings
+from .sources import DETAIL, FETCHERS, FetchError, fetch_linkedin
+from .store import known_keys, read_source_state
+from .workday_cache import cached_postings, read_cache as read_workday_cache
+
+def _local_tz():
+    """The job seeker's time zone, from config/settings.toml (time_zone, utc_offset_hours)."""
+    s = load_settings()
+    try:
+        from zoneinfo import ZoneInfo
+        return ZoneInfo(s.get("time_zone", "UTC"))
+    except Exception:                  # Windows without tzdata
+        return dt.timezone(dt.timedelta(hours=float(s.get("utc_offset_hours", 0))))
+
+
+LOCAL_TZ = _local_tz()
+
+
+def now_local() -> dt.datetime:
+    return dt.datetime.now(LOCAL_TZ)
+
+
+def run_slot(t: dt.datetime) -> str:
+    return t.strftime("%H:00")
+
+
+def _aware(t: dt.datetime) -> dt.datetime:
+    return t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)
+
+
+def lookback_since(profile: Profile, hours: float | None, last_ok: str | None = None) -> dt.datetime:
+    """Each company has its own window: from its last successful search (minus
+    overlap), so a company skipped or rate limited in one run catches up in the
+    next. Capped at max_catchup_days."""
+    s = profile.filters["search"]
+    now = dt.datetime.now(dt.timezone.utc)
+    if hours is not None:
+        return now - dt.timedelta(hours=hours)
+    if not last_ok:                     # never searched successfully: a new company
+        days = s.get("new_company_lookback_days")
+        if days:
+            return now - dt.timedelta(days=days)
+        return now - dt.timedelta(hours=s["default_lookback_hours"])
+    last = _aware(dt.datetime.fromisoformat(last_ok))
+    since = last - dt.timedelta(hours=s["overlap_hours"])
+    floor = now - dt.timedelta(days=s.get("max_catchup_days", 7))
+    return max(since, floor)
+
+
+WINDOW_STEPS_DAYS = [30, 21, 14, 10, 7, 5, 3, 2, 1]
+
+
+def new_company_window(postings: list, f: dict, now: dt.datetime, start_days: float) -> tuple[float, int, int]:
+    """For a company's first search: the widest window (up to start_days) in which
+    it has at most new_company_max_matches title matches and at most
+    new_company_max_jobs postings. Returns (days, matches, jobs) for that window."""
+    s = f["search"]
+    max_matches = s.get("new_company_max_matches", 100)
+    max_jobs = s.get("new_company_max_jobs", 1000)
+    # start_days arrives a moment under a whole day count (29.9999), so round it
+    steps = [d for d in WINDOW_STEPS_DAYS if d <= round(start_days)] or [start_days]
+    for days in steps:
+        since = now - dt.timedelta(days=days)
+        in_window = [p for p in postings if F.recent_enough(p, since)]
+        matches = sum(1 for p in in_window if F.title_ok(p, f)[0])
+        if len(in_window) <= max_jobs and matches <= max_matches:
+            return days, matches, len(in_window)
+    return steps[-1], matches, len(in_window)
+
+
+def _fetch_one(co: dict, terms: list[str], since_days: float, log=print):
+    t0 = time.monotonic()
+    try:
+        if co["ats"] == "workday":
+            got = FETCHERS["workday"](co, terms, since_days=since_days)
+        else:
+            got = FETCHERS[co["ats"]](co, terms)
+        log(f"  {co['name']} ({co['ats']}): {len(got)} postings in {time.monotonic() - t0:.0f}s")
+        return co, got, None
+    except (FetchError, KeyError, ValueError) as e:
+        return co, [], f"{co['name']} ({co['ats']}): {e}"
+
+
+def fetch(profile: Profile, lookback_hours: float | None = None, log=print) -> dict:
+    f = profile.filters
+    terms = f["search"]["terms"]
+    companies = [c for c in profile.companies if c.get("enabled", True) and c.get("ats") in FETCHERS]
+    state = read_source_state()
+    now = dt.datetime.now(dt.timezone.utc)
+    sinces = {c["name"]: lookback_since(profile, lookback_hours, state.get(c["name"])) for c in companies}
+    since = min(sinces.values()) if sinces else now
+    log(f"Searching {len(companies)} companies; oldest window starts {since.isoformat(timespec='minutes')}")
+
+    stats = {"fetched": 0, "title": 0, "recent": 0, "location": 0, "salary": 0, "known": 0,
+             "already_worked": 0, "new": 0}
+    already: list[dict] = []
+    new_windows: dict[str, float] = {}       # first search of a company: days looked back
+    failed: list[str] = []
+    source_ok: dict[str, str] = {}
+    by_company: dict[str, dict] = {c["name"]: c for c in companies}
+    survivors = []
+
+    def days_back(name: str) -> float:
+        return (now - sinces[name]).total_seconds() / 86400
+
+    budget = float(f["search"].get("workday_minutes", 8)) * 60
+    started = time.monotonic()
+
+    # JSON board APIs run in parallel; Workday tenants share rate limits, so one at a time
+    fast = [c for c in companies if c["ats"] != "workday"]
+    slow = [c for c in companies if c["ats"] == "workday"]
+    # Longest since a successful search goes first (never searched first of all)
+    slow.sort(key=lambda c: state.get(c["name"], ""))
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        results = list(ex.map(lambda c: _fetch_one(c, terms, days_back(c["name"]), log), fast))
+    ok_at: dict[str, str] = {}                     # when a cached company was really read
+    if f["search"].get("workday_source", "live") == "cache":
+        # Workday is read from the user's PC (see workday_cache.py); use its file
+        cache = read_workday_cache()
+        stale = []
+        for c in slow:
+            hit = cached_postings(c["name"], cache)
+            if hit is None or (state.get(c["name"]) and hit[1] <= state[c["name"]]):
+                stale.append(c["name"])            # nothing newer than the last run used
+                continue
+            posts, fetched_at = hit
+            ok_at[c["name"]] = fetched_at
+            log(f"  {c['name']} (workday cache from {fetched_at}): {len(posts)} title matches")
+            results.append((c, posts, None))
+        if stale:
+            log(f"  Workday cache not refreshed since the last run for: {', '.join(stale)}")
+    else:
+        # Live: each run searches only a few Workday companies, in rotation; the
+        # rest wait their turn with their lookback windows intact (not a failure).
+        per_run = int(f["search"].get("workday_per_run", 2))
+        waiting = []
+        for i, c in enumerate(slow):
+            if i >= per_run:
+                waiting.append(c["name"])
+                continue
+            if time.monotonic() - started > budget:
+                results.append((c, [], f"{c['name']} (workday): skipped, time budget used"))
+                continue
+            results.append(_fetch_one(c, terms, days_back(c["name"]), log))
+        if waiting:
+            log(f"  Workday companies waiting for a later run: {', '.join(waiting)}")
+
+    for co, postings, err in results:
+        if err:
+            failed.append(err)
+            log(f"  FAILED {err}")
+            continue
+        source_ok[co["name"]] = ok_at.get(co["name"], now.isoformat(timespec="seconds"))
+        stats["fetched"] += len(postings)
+        if lookback_hours is None and co["name"] not in state and f["search"].get("new_company_lookback_days"):
+            start = days_back(co["name"])
+            days, matches, jobs = new_company_window(postings, f, now, start)
+            sinces[co["name"]] = now - dt.timedelta(days=days)
+            new_windows[co["name"]] = days
+            if days < start:
+                log(f"  {co['name']}: first search narrowed to {days:g} days "
+                    f"({matches} title matches, {jobs} postings)")
+        for p in postings:
+            ok, _ = F.title_ok(p, f)
+            if not ok:
+                continue
+            stats["title"] += 1
+            if not F.recent_enough(p, sinces[p.company]):
+                continue
+            stats["recent"] += 1
+            survivors.append(p)
+
+    # Job boards (LinkedIn): a safety net for companies not searched directly
+    li = (f.get("boards") or {}).get("linkedin") or {}
+    if li.get("enabled"):
+        li_since = lookback_since(profile, lookback_hours, state.get("LinkedIn"))
+        if lookback_hours is None and "LinkedIn" not in state:
+            li_since = now - dt.timedelta(hours=f["search"]["default_lookback_hours"])
+        sinces["LinkedIn"] = li_since
+        direct_names = [c["name"] for c in companies]
+        skip_names = (f.get("boards") or {}).get("exclude_companies", [])
+        direct_roles = {F.company_key(p.company) + "|" + F.normalize(p.title) for p in survivors}
+        tracked_roles = {"|".join(k.split("|")[:2]) for k in known_keys()}
+        try:
+            deadline = time.monotonic() + float(li.get("minutes", 6)) * 60
+            found, complete = fetch_linkedin(li, int((now - li_since).total_seconds()), deadline, log)
+            if complete:
+                source_ok["LinkedIn"] = now.isoformat(timespec="seconds")
+            else:                      # keep the old window so the next run covers the rest
+                failed.append(f"LinkedIn: partial search ({len(found)} postings), finished next run")
+            stats["fetched"] += len(found)
+            keep = []
+            for p in found:
+                role = F.company_key(p.company) + "|" + F.normalize(p.title)
+                if (not F.title_ok(p, f)[0] or not F.recent_enough(p, li_since)
+                        or any(F.same_company(p.company, n) for n in direct_names)   # its own site is searched
+                        or any(F.same_company(p.company, n) for n in skip_names)     # aggregator or staffing firm
+                        or role in direct_roles or role in tracked_roles):
+                    continue
+                direct_roles.add(role)                                   # same role, several cities
+                keep.append(p)
+            keep.sort(key=lambda p: p.posted_at or "", reverse=True)
+            cap = int(li.get("max_candidates", 30))
+            if len(keep) > cap:
+                log(f"  LinkedIn: keeping the newest {cap} of {len(keep)} new title matches")
+                keep = keep[:cap]
+            log(f"  LinkedIn: {len(found)} postings, {len(keep)} new title matches kept")
+            stats["title"] += len(keep)
+            stats["recent"] += len(keep)
+            survivors.extend(keep)
+        except FetchError as e:
+            failed.append(f"LinkedIn: {e}")
+            log(f"  FAILED LinkedIn: {e}")
+
+    # Detail calls (pay, description, remote type) only for the few that survive
+    li_blocked = False
+    for p in list(survivors):
+        if p.source not in DETAIL or (p.source == "workday" and p.description):
+            continue
+        if p.source == "linkedin" and li_blocked:
+            survivors.remove(p)                    # LinkedIn stopped answering; retry next run
+            continue
+        try:
+            time.sleep(float(li.get("pace_seconds", 10)) if p.source == "linkedin" else 1.0)
+            DETAIL[p.source](p, by_company.get(p.company))
+        except FetchError as e:
+            if p.source == "linkedin":
+                # Without a description the role cannot be judged: drop it, keep
+                # LinkedIn's old window so the next run sees it again.
+                li_blocked = True
+                survivors.remove(p)
+                if source_ok.pop("LinkedIn", None):
+                    failed.append("LinkedIn: job details rate limited, finished next run")
+                continue
+            p.flags.append(f"detail_failed: {e}")
+
+    seen = known_keys()
+    out: dict[str, dict] = {}
+    dropped = []                                   # kept for transparency in the dashboard
+    for p in survivors:
+        if not F.recent_enough(p, sinces.get(p.company, sinces.get("LinkedIn"))):   # detail may refine the date
+            continue
+        ok, why = F.location_ok(p, f)
+        if not ok:
+            dropped.append({"company": p.company, "title": p.title, "location": p.location,
+                            "url": p.url, "reason": why})
+            continue
+        stats["location"] += 1
+        ok, why = F.salary_ok(p, f)
+        if not ok:
+            dropped.append({"company": p.company, "title": p.title, "location": p.location,
+                            "url": p.url, "reason": why})
+            continue
+        stats["salary"] += 1
+        key = F.dedup_key(p.company, p.title, p.location)
+        if key in seen:
+            stats["known"] += 1
+            continue
+        if key in out:
+            out[key]["also_seen_on"].append(p.url)
+            continue
+        prior = F.history_flags(p, profile.history)
+        if prior is not None:
+            # Already worked through (applied, rejected, passed, on hold...):
+            # not scored, not added, but listed so the run can say so.
+            stats["already_worked"] += 1
+            already.append({"company": p.company, "title": p.title, "url": p.url,
+                            "history": f"{prior.get('title')} ({prior.get('status')} {prior.get('date')})"})
+            continue
+        d = p.to_dict()
+        d["dedup_key"] = key
+        d["also_seen_on"] = []
+        out[key] = d
+
+    cands = sorted(out.values(), key=lambda d: d.get("posted_at") or "", reverse=True)
+    cap = f["search"]["max_new_per_run"]
+    if len(cands) > cap:
+        log(f"Capping {len(cands)} new postings to {cap}")
+        # Companies whose postings were cut keep their old window, so the next
+        # run picks the rest up instead of losing them.
+        for c in cands[cap:]:
+            source_ok.pop(c["company"], None)
+        cands = cands[:cap]
+    stats["new"] = len(cands)
+
+    t = now_local()
+    result = {
+        "run_at": t.isoformat(timespec="seconds"),
+        "run_slot": run_slot(t),
+        "since": since.isoformat(timespec="minutes"),
+        "profile": profile.name,
+        "stats": stats,
+        "failed_sources": failed,
+        "source_ok": source_ok,          # applied to data/source_state.json by record
+        "dropped": dropped,
+        "already_worked": already,       # matched the application history; not scored
+        "new_company_windows": new_windows,
+        "candidates": cands,
+    }
+    OUT.mkdir(exist_ok=True)
+    (OUT / "candidates.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+    log(f"Fetched {stats['fetched']}; title {stats['title']}; recent {stats['recent']}; "
+        f"location {stats['location']}; salary {stats['salary']}; already tracked {stats['known']}; already applied {stats['already_worked']}; "
+        f"new {stats['new']}")
+    return result

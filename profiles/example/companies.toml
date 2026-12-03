@@ -1,0 +1,79 @@
+# Companies to search for the example profile. Each entry names the company's
+# own job system. Fast boards (Greenhouse, Ashby, Lever, Workable) cost one
+# request each; Workday and iCIMS take a few. Set enabled = false to pause one.
+#
+# ats: greenhouse | ashby | lever | workable | icims | workday
+# board: the board token (greenhouse, ashby, lever, workable)
+# host: the iCIMS host (icims), or with tenant and site (workday)
+# facets: Workday filters by facet id, usually job family (see README)
+
+[[company]]
+name = "Stripe"
+ats = "greenhouse"
+board = "stripe"
+
+[[company]]
+name = "Affirm"
+ats = "greenhouse"
+board = "affirm"
+
+[[company]]
+name = "Brex"
+ats = "greenhouse"
+board = "brex"
+
+[[company]]
+name = "Mercury"
+ats = "greenhouse"
+board = "mercury"
+
+[[company]]
+name = "Toast"
+ats = "greenhouse"
+board = "toast"
+
+[[company]]
+name = "Chime"
+ats = "greenhouse"
+board = "chime"
+
+[[company]]
+name = "Lithic"
+ats = "greenhouse"
+board = "lithic"
+
+[[company]]
+name = "Carta"
+ats = "greenhouse"
+board = "carta"
+
+[[company]]
+name = "Plaid"
+ats = "ashby"
+board = "plaid"
+
+[[company]]
+name = "Socure"
+ats = "ashby"
+board = "socure"
+
+[[company]]
+name = "Paxos"
+ats = "ashby"
+board = "paxos"
+
+[[company]]
+name = "Wealthfront"
+ats = "lever"
+board = "wealthfront"
+
+# A Workday example, paused. Large Workday sites are best searched within
+# chosen job families; Workday also throttles cloud networks (see README).
+[[company]]
+name = "Example Workday Co"
+ats = "workday"
+enabled = false
+host = "example.wd5.myworkdayjobs.com"
+tenant = "example"
+site = "External"
+# facets = { jobFamilyGroup = ["<facet id>"] }

@@ -1,0 +1,59 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["dedup_key", "title", "company", "scores", "filters", "maps", "gaps",
+               "culture", "recommendation", "salary_ask", "conditions", "flags",
+               "fit_summary", "gap_note"],
+  "properties": {
+    "dedup_key": {"type": "string"},
+    "title": {"type": "string"},
+    "company": {"type": "string"},
+    "scores": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["overall", "cold", "warm"],
+      "properties": {
+        "overall": {"type": "number"},
+        "cold": {"type": "number"},
+        "warm": {"type": "number"}
+      }
+    },
+    "filters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["location", "salary", "seniority", "travel", "hours", "function"],
+      "properties": {
+        "location": {"type": "object", "additionalProperties": false, "required": ["status", "note"],
+                     "properties": {"status": {"type": "string", "enum": ["pass", "warn", "fail"]}, "note": {"type": "string"}}},
+        "salary": {"type": "object", "additionalProperties": false, "required": ["status", "note"],
+                   "properties": {"status": {"type": "string", "enum": ["pass", "warn", "fail"]}, "note": {"type": "string"}}},
+        "seniority": {"type": "object", "additionalProperties": false, "required": ["status", "note"],
+                      "properties": {"status": {"type": "string", "enum": ["pass", "warn", "fail"]}, "note": {"type": "string"}}},
+        "travel": {"type": "object", "additionalProperties": false, "required": ["status", "note"],
+                   "properties": {"status": {"type": "string", "enum": ["pass", "warn", "fail"]}, "note": {"type": "string"}}},
+        "hours": {"type": "object", "additionalProperties": false, "required": ["status", "note"],
+                  "properties": {"status": {"type": "string", "enum": ["pass", "warn", "fail"]}, "note": {"type": "string"}}},
+        "function": {"type": "object", "additionalProperties": false, "required": ["status", "note"],
+                     "properties": {"status": {"type": "string", "enum": ["pass", "warn", "fail"]}, "note": {"type": "string"}}}
+      }
+    },
+    "maps": {"type": "array", "items": {"type": "string"}},
+    "gaps": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bridgeable", "provable", "structural"],
+      "properties": {
+        "bridgeable": {"type": "array", "items": {"type": "string"}},
+        "provable": {"type": "array", "items": {"type": "string"}},
+        "structural": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "culture": {"type": "string"},
+    "recommendation": {"type": "string", "enum": ["apply", "apply_with_conditions", "referral_only", "skip"]},
+    "salary_ask": {"type": "string"},
+    "conditions": {"type": "array", "items": {"type": "string"}},
+    "flags": {"type": "array", "items": {"type": "string"}},
+    "fit_summary": {"type": "string"},
+    "gap_note": {"type": "string"}
+  }
+}

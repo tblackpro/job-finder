@@ -1,0 +1,3 @@
+# Only needed when config/settings.toml sets evaluator.mode = "api".
+# Plan mode and the search pipeline use the Python standard library only.
+anthropic
