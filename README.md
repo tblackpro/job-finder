@@ -68,6 +68,8 @@ companies, roles and scores are made up for illustration.
 
 ![Dashboard: roles found, scored and sorted](docs/screenshots/dashboard.png)
 
+![Dashboard: the companies each search covers, favorites first](docs/screenshots/companies.png)
+
 ![Dashboard: run history and source health](docs/screenshots/runs.png)
 
 ## How it works
