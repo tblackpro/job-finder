@@ -60,6 +60,18 @@ ul{margin:0;padding-left:1.1em}li{margin:2px 0}
 #recent td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 #recent tr.pick{cursor:pointer}#recent tr.pick:hover{background:var(--soft)}
 .hidden{display:none}
+#profile details>summary{cursor:pointer;font-weight:700;padding:10px 0;list-style-position:outside}
+#profileBox>summary{font-stretch:112%;font-size:20px}
+select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:2px solid var(--line);padding:8px 10px;border-radius:0;min-height:44px}
+.filebtn{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border:2px solid var(--ink);background:var(--ink);color:var(--bg);font-weight:700;cursor:pointer;font-size:16px}
+.filebtn input{position:absolute;opacity:0;width:1px;height:1px}
+.filebtn:focus-within{outline:3px solid var(--red);outline-offset:1px}
+#docList li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px 12px;align-items:center;border-bottom:1px solid var(--line);padding:8px 0;list-style:none}
+#docList ul{padding:0;margin:8px 0}
+.kind{display:grid;gap:6px;border-top:2px solid var(--ink);padding-top:10px;margin-top:14px}
+.kind h3{margin:0;font-size:16px}
+.kind pre{background:var(--soft);padding:12px;white-space:pre-wrap;font:14px/1.5 ui-monospace,Consolas,monospace;margin:0}
+@media(max-width:600px){#docList li{grid-template-columns:minmax(0,1fr) auto}#docList li select{grid-column:1/-1}}
 .notice{border-left:6px solid var(--ink);background:var(--soft);padding:12px 14px;display:grid;gap:8px}
 .notice.warn{border-left-color:var(--red)}
 .notice p{margin:0}
@@ -81,12 +93,23 @@ button.small{min-height:36px;padding:0 12px;font-size:14px}
 
 <main>
 <section class="band" style="padding-top:12px">
-  <div class="ctx" id="ctxBar">
-    <span><span id="ctxState" class="note">Loading the rubric and profile…</span><br><span id="trkState" class="note">Checking the tracker…</span></span>
-    <label class="note" style="display:flex;gap:8px;align-items:center">Replace with a new evaluator_context.md
-      <input type="file" id="ctxFile" accept=".md,.txt,text/markdown,text/plain" style="width:auto;border:0;padding:0">
-    </label>
-  </div>
+  <details id="profileBox" open>
+    <summary id="profileSum">Your profile</summary>
+    <p class="note">Add the documents that describe you, as they are. Word, PDF and text files all work. Tag each with what it is, so the rubric reads it the right way. Each evaluation sends the rubric, these documents, the roles you have worked in your tracker, and the posting. Nothing else, and nothing carries over between evaluations.</p>
+    <div class="bar">
+      <label class="note" style="display:flex;gap:8px;align-items:center">Document type
+        <select id="docRole"></select>
+      </label>
+      <label class="filebtn">Add files<input type="file" id="docFiles" multiple accept=".md,.txt,.toml,.csv,.json,.docx,.pdf,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></label>
+    </div>
+    <p id="docState" class="note" aria-live="polite"></p>
+    <div id="docList"><p class="empty">No documents yet.</p></div>
+    <details id="guide">
+      <summary>What to add, with samples</summary>
+      <div id="guideBody"></div>
+    </details>
+    <p id="trkState" class="note">Checking the tracker…</p>
+  </details>
   <form id="form" style="margin-top:18px">
     <div class="row3">
       <label>Company<input id="company" autocomplete="off"></label>
@@ -132,6 +155,164 @@ button.small{min-height:36px;padding:0 12px;font-size:14px}
   <div id="recentBody"><p class="empty">None yet.</p></div>
 </section>
 </main>
+<script type="text/markdown" id="rubricSrc">
+# Job Posting Evaluation Rubric
+
+This rubric is shared by every evaluation path: a posting pasted into the
+dashboard or chat, and postings found by the scheduled search. It is generic.
+Everything about the candidate comes from the active profile folder.
+
+## Inputs
+1. The posting: title, company, location, pay, description, source link.
+2. The candidate profile, read in this order (later files win on conflict):
+   - `context_brief.txt` (or `profile.md`): confirmed experience and rules
+   - `resume.md`: the base resume
+   - `evaluation_notes.md`: candidate specific evaluation rules and anchors
+   - `overrides.md`: newest decisions; these beat everything above
+   - `history.csv`: roles already seen or applied to (may be incomplete)
+   - `filters.toml`: the numeric thresholds
+
+## Ground rules
+- Only cite experience that is in the profile. Never invent experience, metrics, tools, certifications, or compliance frameworks. If a posting requirement might be met but the profile does not confirm it, call it a gap and say what to confirm.
+- Judge from the posting text you were given. If pay, location, or travel is missing, say "not stated" rather than guessing, then apply the profile's rule for missing information.
+- Follow the profile's writing rules in all text you produce.
+
+## Step 1: Hard filters
+Mark each as `pass`, `warn`, or `fail`, with a short note:
+Location, Salary, Seniority, Travel, Hours, Function.
+Use the thresholds in `filters.toml` and the details in `evaluation_notes.md`.
+One `fail` normally means the recommendation is `skip`; explain any exception.
+
+**Pay is judged at the midpoint of the posted range**, not its top: a candidate
+should expect an offer near the middle. With `filters.toml` `[salary]`:
+- midpoint at or above `target_min`: `pass`
+- midpoint between `floor` and `target_min`: `warn`, and say so in the gap note
+- midpoint below `floor`: `fail`. The only exception is an early stage startup
+  whose posting states equity and whose mission strongly fits the profile:
+  then `warn`, recommend at most `apply_with_conditions`, and make "confirm
+  equity and total compensation" a condition.
+- no pay posted: follow the profile's rule for missing pay.
+
+**Level is judged against the candidate's target level** in
+`evaluation_notes.md`. A role below it (for example an individual contributor
+role for someone who leads product teams) is a `warn` on Seniority even when the
+title is on the acceptable list, and its recommendation follows the step down
+rule in `evaluation_notes.md`.
+
+**`apply` means a clean fit**: no `fail`, no `warn` on Salary or Seniority, and
+`overall` of 7 or more. Anything with such a warning is at most
+`apply_with_conditions`, with the condition stated.
+
+## Step 2: Scores (1 to 10, half points allowed)
+- `overall`: fit and attractiveness combined.
+- `cold`: odds of clearing ATS and recruiter screen with no personal connection.
+- `warm`: odds of serious consideration if a referral gets past the first screen.
+A gap of 2 or more between warm and cold means pursue only through network.
+
+Calibration: 8+ is a strong fit worth tailoring materials for; 6.5 to 7.5 is a
+solid apply; 5 to 6 is a stretch; under 5 is a skip unless warm is much higher.
+
+## Step 3: Where the candidate maps directly
+3 to 6 bullets, each tying a specific posting requirement to specific confirmed
+experience. Prefer the anchors listed in `evaluation_notes.md`.
+
+## Step 4: Gaps, in three buckets
+- `bridgeable`: unfamiliar domain vocabulary sitting on a real product core. Score generously.
+- `provable`: likely can do it, but the resume does not say it in those terms. Much better warm than cold.
+- `structural`: a genuinely different discipline. Referrals do not fix it.
+
+## Step 5: Culture check and recommendation
+One or two sentences on culture signals (hours language, travel, stage, AI bans).
+Then one recommendation:
+`apply` | `apply_with_conditions` | `referral_only` | `skip`
+Include a salary ask when the recommendation is not `skip`, using the profile's
+salary guidance. List conditions for `apply_with_conditions` (for example
+"confirm hybrid eligibility for your area").
+
+## Flags
+Add any that apply: `repeat_posting`, `already_applied_company`,
+`aggregator_source`, `ai_ban`, `no_salary_signal`, `travel_warning`,
+`hours_warning`, `cold_domain_new_function`.
+
+## Output
+Return JSON matching `evaluator/schema.json`. When a person asked for the
+evaluation in chat, also render it in this format:
+
+```
+Title, Company
+Scores: Overall X/10 · Cold apply X/10 · Warm intro X/10
+Filter table (Location, Salary, Seniority, Travel, Hours, Function)
+Where you map directly (bullets)
+Gaps (Bridgeable / Provable but unlabeled / Structural)
+Culture check (one or two sentences)
+Recommendation (with salary ask if applying)
+```
+
+For the tracker, also produce:
+- `fit_summary`: one sentence, under 200 characters, on why it fits or not.
+- `gap_note`: the single most important gap, under 120 characters.
+</script>
+<script type="application/json" id="schemaSrc">
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["dedup_key", "title", "company", "scores", "filters", "maps", "gaps",
+               "culture", "recommendation", "salary_ask", "conditions", "flags",
+               "fit_summary", "gap_note"],
+  "properties": {
+    "dedup_key": {"type": "string"},
+    "title": {"type": "string"},
+    "company": {"type": "string"},
+    "scores": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["overall", "cold", "warm"],
+      "properties": {
+        "overall": {"type": "number"},
+        "cold": {"type": "number"},
+        "warm": {"type": "number"}
+      }
+    },
+    "filters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["location", "salary", "seniority", "travel", "hours", "function"],
+      "properties": {
+        "location": {"type": "object", "additionalProperties": false, "required": ["status", "note"],
+                     "properties": {"status": {"type": "string", "enum": ["pass", "warn", "fail"]}, "note": {"type": "string"}}},
+        "salary": {"type": "object", "additionalProperties": false, "required": ["status", "note"],
+                   "properties": {"status": {"type": "string", "enum": ["pass", "warn", "fail"]}, "note": {"type": "string"}}},
+        "seniority": {"type": "object", "additionalProperties": false, "required": ["status", "note"],
+                      "properties": {"status": {"type": "string", "enum": ["pass", "warn", "fail"]}, "note": {"type": "string"}}},
+        "travel": {"type": "object", "additionalProperties": false, "required": ["status", "note"],
+                   "properties": {"status": {"type": "string", "enum": ["pass", "warn", "fail"]}, "note": {"type": "string"}}},
+        "hours": {"type": "object", "additionalProperties": false, "required": ["status", "note"],
+                  "properties": {"status": {"type": "string", "enum": ["pass", "warn", "fail"]}, "note": {"type": "string"}}},
+        "function": {"type": "object", "additionalProperties": false, "required": ["status", "note"],
+                     "properties": {"status": {"type": "string", "enum": ["pass", "warn", "fail"]}, "note": {"type": "string"}}}
+      }
+    },
+    "maps": {"type": "array", "items": {"type": "string"}},
+    "gaps": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bridgeable", "provable", "structural"],
+      "properties": {
+        "bridgeable": {"type": "array", "items": {"type": "string"}},
+        "provable": {"type": "array", "items": {"type": "string"}},
+        "structural": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "culture": {"type": "string"},
+    "recommendation": {"type": "string", "enum": ["apply", "apply_with_conditions", "referral_only", "skip"]},
+    "salary_ask": {"type": "string"},
+    "conditions": {"type": "array", "items": {"type": "string"}},
+    "flags": {"type": "array", "items": {"type": "string"}},
+    "fit_summary": {"type": "string"},
+    "gap_note": {"type": "string"}
+  }
+}
+</script>
 
 <script>
 {
@@ -145,11 +326,11 @@ const DOCS = 'Claude Docs', REMOTE = 'Claude Code Remote';
 const SHEET = 'YOUR_SHEET_ID', NODE = 'YOUR_WORKBOOK_NODE';
 const INBOX = 'YOUR_INBOX_TRIGGER', ENV = 'YOUR_ENVIRONMENT_ID';
 const INBOX_HEAD = 'This task is storage, not a job. Do nothing and end. The Evaluate a Posting page writes its queue below; the scheduled job search run reads it.';
-let db = null, sample = null, mcp = null, context = '', current = null, busy = false, recent = [];
+let db = null, sample = null, mcp = null, current = null, busy = false, recent = [], docs = [];
 let queue = {roles: [], companies: []}, sheet = null, force = false;
 
 const state = (t, bad) => { const s = $('status'); s.textContent = t; s.className = bad ? 'err' : 'note'; };
-const ready = () => { $('go').disabled = busy || !sample || !context; };
+const ready = () => { $('go').disabled = busy || !sample || !docs.length; };
 const pad = n => String(n).padStart(2, '0');
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()); };
 const hhmm = () => { const d = new Date(); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
@@ -160,11 +341,110 @@ const norm = t => { t = String(t || '').toLowerCase().replace(/&/g, ' and ').rep
 const roleKey = (co, ti, loc) => { let l = norm(loc); if (l.includes('remote')) l = 'remote'; return [norm(co), norm(ti), l].join('|'); };
 const prefix = (co, ti) => norm(co) + '|' + norm(ti) + '|';
 
-function showCtx(meta) {
-  const el = $('ctxState');
-  if (!context) { el.textContent = 'No rubric and profile saved yet. Add out/evaluator_context.md (python -m jobfinder context makes it).'; el.className = 'err'; return; }
-  el.className = 'note';
-  el.textContent = 'Rubric and profile loaded' + (meta && meta.updatedAt ? ', updated ' + String(meta.updatedAt).slice(0,10) : '') + ' (' + Math.round(context.length/1000) + 'k characters).';
+// ---- Profile documents. Each kind maps to the file name the rubric refers to.
+const KINDS = [
+  {id: 'background', label: 'Experience and background', file: 'context_brief.txt',
+   about: 'What you have done and what you have not. Roles, scope, team sizes, domains, tools, certifications, and anything the evaluator must never claim for you. The evaluator cites only what is here, so be specific. Your writing rules can go here too.',
+   sample: `# Experience and background\n\n## Summary\nProduct leader, 12 years, the last 6 leading product teams in healthcare payments.\n\n## Roles\n- Director of Product, Northwind Health (2021 to now). Led 3 product managers and 2 designers. Owned claims and eligibility products, about $40M in revenue.\n- Senior Product Manager, Contoso Pay (2017 to 2021). Launched card issuing for small business clients.\n\n## Confirmed experience\n- Payer and provider workflows, claims, prior authorization\n- HIPAA environments (worked within them; not a compliance owner)\n- SQL for analysis, Jira, Figma\n\n## Not done (never claim)\n- No P&L ownership above $50M\n- No HITRUST or SOC 2 audit ownership\n- No people management above 8 reports\n\n## Writing rules\n- Plain language, no em dashes, no filler words`},
+  {id: 'resume', label: 'Resume', file: 'resume.md',
+   about: 'Your base resume. Word or PDF is fine. Leave out your phone number and email.', sample: ''},
+  {id: 'notes', label: 'Evaluation notes', file: 'evaluation_notes.md',
+   about: 'How you want postings judged. Your target level, location rules, the experience that makes you a strong match, the gaps that keep coming up, and companies to avoid.',
+   sample: `# Evaluation notes\n\n## Target level\nDirector or above. A senior manager role is a warn unless it leads a team.\n\n## Location\nRemote in the US, or hybrid within 50 miles of Denver.\n\n## Strongest anchors\n- Claims and eligibility products in payer settings\n- Building a product team from scratch\n\n## Recurring gaps\n- Medicare Advantage experience is often required; I have none\n\n## Other rules\n- Skip staffing agencies\n- A company I applied to in the last 90 days counts as applied`},
+  {id: 'overrides', label: 'Overrides', file: 'overrides.md',
+   about: 'Your newest decisions. They win over every other document, so date them and keep them short.',
+   sample: `# Overrides\n\n## March 3\n- Raise the pay target to $200K at the midpoint.\n- Treat clinical trial software as a strong fit.`},
+  {id: 'filters', label: 'Search filters', file: 'filters.toml',
+   about: 'The numbers the rubric checks. Pay floor and target, locations, titles to include and exclude, most travel and hours you accept. Plain words are fine.',
+   sample: `# Search filters\n\n[salary]\nfloor = 150000        # below this midpoint, fail\ntarget_min = 185000   # at or above this midpoint, pass\n\n[location]\nremote_us = true\nhybrid_cities = ["Denver", "Boulder"]\n\n[title]\ninclude = ["product", "director", "head of", "vice president"]\nexclude = ["intern", "associate", "sales"]\n\n[work]\nmax_travel_percent = 25`},
+  {id: 'history', label: 'Application history', file: 'history.csv',
+   about: 'Roles you have already applied to. The page adds the roles you worked in your tracker on its own, so upload a list only for applications made before the tracker.',
+   sample: `company,title,status,date,score,notes\nNorthwind Health,Director of Product,applied,2026-01,8,referral from a former manager\nContoso Pay,Head of Product,rejected,2025-11,7,`},
+  {id: 'other', label: 'Other', file: 'other notes', about: 'Anything else the evaluator should know.', sample: ''},
+];
+const KIND = Object.fromEntries(KINDS.map(k => [k.id, k]));
+const ORDER = ['background', 'resume', 'notes', 'other', 'filters', 'history', 'overrides'];   // later wins, as in the rubric
+const tokens = n => Math.round(n / 4 / 100) / 10 + 'k';
+
+function buildContext() {
+  const rubric = $('rubricSrc').textContent.replace(/<\\\//g, '</').trim();
+  const schema = $('schemaSrc').textContent.replace(/<\\\//g, '</').trim();
+  const parts = [rubric, '# Output JSON schema\n```json\n' + schema + '\n```', '# Candidate profile'];
+  const sorted = docs.slice().sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
+  for (const d of sorted) {
+    const k = KIND[d.kind] || KIND.other;
+    parts.push(`## ${k.file} (${k.label}, from ${d.name})` + (d.kind === 'overrides' ? '\nThese decisions win over every other document.' : '') + '\n\n' + d.text);
+  }
+  if (sheet && sheet.worked.length) {
+    parts.push('## history.csv (roles worked in the tracker)\n\n```csv\ncompany,title,status\n' +
+      sheet.worked.map(w => [w.company, w.title, w.status].map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\n') + '\n```');
+  }
+  return parts.join('\n\n');
+}
+
+function renderDocs() {
+  const total = docs.reduce((n, d) => n + d.text.length, 0) + $('rubricSrc').textContent.length;
+  $('profileSum').textContent = docs.length
+    ? `Your profile: ${docs.length} document${docs.length > 1 ? 's' : ''}, about ${tokens(total)} tokens sent with each evaluation`
+    : 'Your profile: add your documents to start';
+  $('docList').innerHTML = docs.length ? '<ul>' + docs.map((d, i) =>
+    `<li><span><b>${esc(d.name)}</b> <span class="note">${esc(tokens(d.text.length))} tokens · ${esc(String(d.updatedAt || '').slice(0, 10))}</span></span>` +
+    `<select data-i="${i}" aria-label="Type of ${esc(d.name)}">${KINDS.map(k => `<option value="${k.id}"${k.id === d.kind ? ' selected' : ''}>${esc(k.label)}</option>`).join('')}</select>` +
+    `<button type="button" class="ghost small" data-rm="${i}">Remove</button></li>`).join('') + '</ul>' : '<p class="empty">No documents yet. Start with your resume and a background document; the samples below show what each one holds.</p>';
+  const have = new Set(docs.map(d => d.kind));
+  const missing = ['background', 'resume', 'notes'].filter(k => !have.has(k)).map(k => KIND[k].label.toLowerCase());
+  if (docs.length && missing.length) { $('docState').textContent = 'Scores are better with ' + missing.join(', ') + ' added.'; $('docState').className = 'note'; }
+  if (!docs.length) $('profileBox').open = true;
+  ready();
+}
+
+function renderGuide() {
+  $('docRole').innerHTML = KINDS.map(k => `<option value="${k.id}">${esc(k.label)}</option>`).join('');
+  $('guideBody').innerHTML = KINDS.map((k, i) => `<div class="kind"><h3>${esc(k.label)}</h3><p>${esc(k.about)}</p>` +
+    (k.sample ? `<pre>${esc(k.sample)}</pre><div class="bar"><button type="button" class="ghost small" data-copy="${i}">Copy this sample</button></div>` : '') + '</div>').join('') +
+    '<p class="note">The samples are made up. Replace every line with your own facts, save as a text or Word file, and add it with its type.</p>';
+}
+
+// Text out of a dropped file: plain text as is, Word and PDF through small libraries loaded on first use
+const loaded = {};
+function loadScript(src) {
+  return loaded[src] || (loaded[src] = new Promise((ok, no) => { const t = document.createElement('script'); t.src = src; t.onload = ok; t.onerror = () => no(new Error('Could not load the reader for this file type.')); document.head.append(t); }));
+}
+async function fileText(file) {
+  const name = file.name.toLowerCase();
+  if (name.endsWith('.docx')) {
+    await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js');
+    const zip = await JSZip.loadAsync(await file.arrayBuffer());
+    const xml = await zip.file('word/document.xml')?.async('string');
+    if (!xml) throw new Error('No text found in this Word file.');
+    const docx = new DOMParser().parseFromString(xml, 'application/xml');
+    const out = [];
+    for (const para of docx.getElementsByTagName('w:p')) {
+      let line = '';
+      for (const n of para.getElementsByTagName('*')) {
+        if (n.tagName === 'w:t') line += n.textContent; else if (n.tagName === 'w:tab') line += '\t'; else if (n.tagName === 'w:br') line += '\n';
+      }
+      out.push(line);
+    }
+    return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+  if (name.endsWith('.pdf')) {
+    await loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
+    await loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js');   // runs on the page, no worker needed
+    const pdf = await pdfjsLib.getDocument({data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false}).promise;
+    const pages = [];
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const c = await (await pdf.getPage(i)).getTextContent();
+      let line = '', lines = [], lastY = null;
+      for (const it of c.items) { const y = it.transform && it.transform[5]; if (lastY !== null && Math.abs(y - lastY) > 2) { lines.push(line); line = ''; } line += it.str; lastY = y; }
+      lines.push(line); pages.push(lines.join('\n'));
+    }
+    const text = pages.join('\n\n').trim();
+    if (!text) throw new Error('This PDF has no text layer (a scan?). Save it as Word or text instead.');
+    return text;
+  }
+  if (/\.(md|txt|toml|csv|json|markdown)$/.test(name) || file.type.startsWith('text/')) return (await file.text()).trim();
+  throw new Error('Use a Word, PDF or text file.');
 }
 
 // ---- Tracker reads (Claude Docs). A page may read a Sheet but never change it.
@@ -183,13 +463,17 @@ function mcpWords(e) {
 async function loadSheet() {
   if (!mcp) { $('trkState').textContent = 'Tracker checks are not available in this view.'; return null; }
   try {
-    const [roles, cos] = await Promise.all([readCells('Roles', 'V2:V3000'), readCells('Companies', 'A2:A3000')]);
+    const [roles, cos, abc] = await Promise.all([readCells('Roles', 'V2:V3000'), readCells('Companies', 'A2:A3000'), readCells('Roles', 'A2:C3000')]);
     const keys = new Map();
     for (const [n, row] of Object.entries(roles)) { const k = String((row && row[0]) || '').replace(/^'/, ''); if (k) keys.set(k, +n); }
     const companies = new Set();
     for (const row of Object.values(cos)) { const c = norm(row && row[0]); if (c) companies.add(c); }
-    sheet = {keys, companies, at: new Date()};
-    $('trkState').textContent = `Tracker read: ${keys.size} roles, ${companies.size} companies.`;
+    const WORKED = new Set(['Applying', 'Applied', 'Interviewing', 'Offer', 'Rejected', 'Passed']);
+    const worked = [];
+    for (const row of Object.values(abc)) if (row && WORKED.has(String(row[0]))) worked.push({status: row[0], company: row[1] || '', title: row[2] || ''});
+    sheet = {keys, companies, worked, at: new Date()};
+    $('trkState').textContent = `Tracker read with ${keys.size} roles, ${companies.size} companies and ${worked.length} roles you worked.`;
+    renderDocs();
     $('trkState').className = 'note';
     await reconcile();
     return sheet;
@@ -340,6 +624,8 @@ async function evaluate(e) {
   }
   force = false;
   if (posting.length < 200) state('That looks short for a full posting. Paste all of it for a fair score.', true);
+  if (!sheet) await loadSheet();
+  const context = buildContext();
   const prompt = [
     'You are scoring one job posting for the candidate described below. The rubric, its ground rules and the output schema are in the context, and they are strict.',
     'Use only experience the profile confirms; overrides.md wins on conflicts. Never invent experience, metrics, tools, certifications or compliance frameworks.',
@@ -384,14 +670,15 @@ async function evaluate(e) {
   } finally { busy = false; ready(); }
 }
 
-async function loadContext() {
-  const timer = setTimeout(() => { if (!context) $('ctxState').textContent = 'Still waiting for the saved rubric and profile…'; }, 10000);
+async function loadDocs() {
+  const timer = setTimeout(() => { if (!docs.length) $('docState').textContent = 'Still waiting for your saved documents…'; }, 10000);
   try {
-    const snap = await db.doc('private/context').get();
+    const q = await db.collection('private/docs/items').get();
     clearTimeout(timer);
-    if (snap.exists) { const d = snap.data(); context = String(d.text || ''); showCtx(d); } else showCtx(null);
-  } catch (err) { clearTimeout(timer); $('ctxState').textContent = 'Could not read the saved rubric and profile.'; $('ctxState').className = 'err'; }
-  ready();
+    docs = q.docs.map(d => Object.assign({id: d.id}, d.data())).filter(d => d.text);
+    $('docState').textContent = '';
+  } catch (err) { clearTimeout(timer); $('docState').textContent = 'Could not read your saved documents.'; $('docState').className = 'err'; }
+  renderDocs();
 }
 async function loadRecent() {
   try {
@@ -408,17 +695,40 @@ async function loadQueue() {
   renderQueue();
 }
 
-$('ctxFile').addEventListener('change', async ev => {
-  const file = ev.target.files && ev.target.files[0]; if (!file) return;
-  const text = await file.text();
-  if (!/rubric/i.test(text) || text.length < 2000) { $('ctxState').textContent = 'That file does not look like evaluator_context.md.'; $('ctxState').className = 'err'; return; }
-  if (!db) { $('ctxState').textContent = 'Saving needs you signed in.'; $('ctxState').className = 'err'; return; }
-  try {
-    const data = {text, name: file.name, updatedAt: new Date().toISOString()};
-    await db.doc('private/context').set(data);
-    context = text; showCtx(data); ready();
-  } catch (err) { $('ctxState').textContent = 'Could not save it. Only the page owner can.'; $('ctxState').className = 'err'; }
-  ev.target.value = '';
+$('docFiles').addEventListener('change', async ev => {
+  const files = [...(ev.target.files || [])]; ev.target.value = '';
+  if (!files.length) return;
+  if (!db) { $('docState').textContent = 'Saving documents needs you signed in.'; $('docState').className = 'err'; return; }
+  const kind = $('docRole').value;
+  for (const file of files) {
+    $('docState').className = 'note'; $('docState').textContent = 'Reading ' + file.name + '…';
+    try {
+      const text = await fileText(file);
+      if (text.length > 200000) throw new Error('That file is too long; keep each document under about 200,000 characters.');
+      const data = {name: file.name, kind, text, updatedAt: new Date().toISOString()};
+      const ref = await db.collection('private/docs/items').add(data);
+      docs.push(Object.assign({id: ref.id}, data));
+      $('docState').textContent = 'Added ' + file.name + ' as ' + KIND[kind].label.toLowerCase() + '.';
+    } catch (err) { $('docState').className = 'err'; $('docState').textContent = file.name + ' was not added. ' + ((err && err.message) || ''); }
+  }
+  renderDocs();
+});
+$('docList').addEventListener('change', async e => {
+  const sel = e.target.closest('select[data-i]'); if (!sel) return;
+  const d = docs[+sel.dataset.i]; d.kind = sel.value;
+  try { await db.collection('private/docs/items').doc(d.id).update({kind: d.kind}); } catch (err) { $('docState').textContent = 'The type change was not saved.'; $('docState').className = 'err'; }
+  renderDocs();
+});
+$('docList').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-rm]'); if (!b) return;
+  const d = docs[+b.dataset.rm];
+  try { await db.collection('private/docs/items').doc(d.id).delete(); docs.splice(+b.dataset.rm, 1); $('docState').textContent = 'Removed ' + d.name + '.'; $('docState').className = 'note'; }
+  catch (err) { $('docState').textContent = 'Could not remove it.'; $('docState').className = 'err'; }
+  renderDocs();
+});
+$('guideBody').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-copy]'); if (!b) return;
+  try { await navigator.clipboard.writeText(KINDS[+b.dataset.copy].sample); b.textContent = 'Copied'; } catch (err) { b.textContent = 'Copy was blocked'; }
 });
 $('form').addEventListener('submit', evaluate);
 $('again').addEventListener('click', () => { force = true; $('dup').classList.add('hidden'); $('form').requestSubmit(); });
@@ -441,13 +751,15 @@ $('copy').addEventListener('click', async () => {
 $('recentBody').addEventListener('click', e => { const tr = e.target.closest('tr.pick'); if (tr) { const r = recent[+tr.dataset.i]; render(r.ev, r.meta); $('result').scrollIntoView({behavior:'smooth'}); } });
 $('recentBody').addEventListener('keydown', e => { if (e.key === 'Enter') { const tr = e.target.closest('tr.pick'); if (tr) tr.click(); } });
 
+renderGuide();
+renderDocs();
 (async () => {
   try { sample = await claude.use('sample'); } catch (err) { sample = null; }
   if (!sample) state('Asking Claude is not available in this view.', true);
   try { db = await claude.use('db'); } catch (err) { db = null; }
   try { mcp = await claude.use('mcp'); } catch (err) { mcp = null; }
-  if (db) { loadContext(); loadRecent(); await loadQueue(); }
-  else { $('ctxState').textContent = 'Sign in to load the saved rubric and profile.'; $('ctxState').className = 'err'; }
+  if (db) { loadDocs(); loadRecent(); await loadQueue(); }
+  else { $('docState').textContent = 'Sign in to load your saved documents.'; $('docState').className = 'err'; }
   ready();
   loadSheet();
 })();

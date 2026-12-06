@@ -129,6 +129,8 @@ format the rubric describes.
 ## Layout
 - `jobfinder/`: Python package, standard library only (API mode adds `anthropic`)
 - `evaluator/`: `rubric.md` and `schema.json`, shared by every evaluation path
+  (after changing them, run `python scripts/build_evaluate.py` and republish the
+  Evaluate a Posting page, which carries its own copy)
 - `profiles/<name>/`: everything specific to one job seeker; `_template/` for new users
 - `config/settings.toml`: active profile and evaluator mode switch
 - `data/`: tracker CSVs written by runs
