@@ -108,6 +108,7 @@ def fetch(profile: Profile, lookback_hours: float | None = None, log=print) -> d
     already: list[dict] = []
     new_windows: dict[str, float] = {}       # first search of a company: days looked back
     failed: list[str] = []
+    failed_by: dict[str, str] = {}           # company -> error, for the failure count
     source_ok: dict[str, str] = {}
     by_company: dict[str, dict] = {c["name"]: c for c in companies}
     survivors = []
@@ -160,6 +161,8 @@ def fetch(profile: Profile, lookback_hours: float | None = None, log=print) -> d
     for co, postings, err in results:
         if err:
             failed.append(err)
+            if "skipped, time budget" not in err:
+                failed_by[co["name"]] = err.split(": ", 1)[-1]
             log(f"  FAILED {err}")
             continue
         source_ok[co["name"]] = ok_at.get(co["name"], now.isoformat(timespec="seconds"))
@@ -252,6 +255,10 @@ def fetch(profile: Profile, lookback_hours: float | None = None, log=print) -> d
     for p in survivors:
         if not F.recent_enough(p, sinces.get(p.company, sinces.get("LinkedIn"))):   # detail may refine the date
             continue
+        if F.title_ok(p, f)[1] == "needs_pay":
+            if not F.pay_ok(p, f):
+                continue                           # junior looking title, pay does not show otherwise
+            p.flags.append("senior_by_pay")
         ok, why = F.location_ok(p, f)
         if not ok:
             dropped.append({"company": p.company, "title": p.title, "location": p.location,
@@ -303,6 +310,7 @@ def fetch(profile: Profile, lookback_hours: float | None = None, log=print) -> d
         "profile": profile.name,
         "stats": stats,
         "failed_sources": failed,
+        "failed_companies": failed_by,   # counted by record; 5 in a row turns a company off
         "source_ok": source_ok,          # applied to data/source_state.json by record
         "dropped": dropped,
         "already_worked": already,       # matched the application history; not scored

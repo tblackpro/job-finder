@@ -23,6 +23,7 @@ SHEET_ROLE_COLUMNS = [
 SHEET_RUN_COLUMNS = [
     "Run At", "Run Slot", "Result", "Mode", "Lookback Since", "Fetched",
     "Passed Filters", "New", "Evaluated", "Added", "Failed Sources", "Notes",
+    "Workday Refresh",
 ]
 
 RECOMMENDATION_LABELS = {
@@ -47,7 +48,7 @@ def _cell(col: str, value):
     if col == "Run Slot":
         return "'" + str(value)            # keep "13:00" as text, not a time
     if col in ("Run At", "Lookback Since"):
-        # The Sheet holds no time zone, so write Central time as wall clock
+        # The Sheet holds no time zone, so write local time as wall clock
         try:
             t = dt.datetime.fromisoformat(str(value))
             if t.tzinfo:

@@ -42,6 +42,8 @@ def refresh(profile: Profile, log=print) -> dict:
     state = read_source_state()
     overlap = float(f["search"].get("overlap_hours", 2)) / 24
     now = dt.datetime.now(dt.timezone.utc)
+    ok: list[str] = []
+    failed: dict[str, str] = {}
     for co in companies:
         last = state.get(co["name"])
         if not last:
@@ -54,6 +56,11 @@ def refresh(profile: Profile, log=print) -> dict:
             posts = fetch_workday(co, f["search"]["terms"], since_days=days)
         except FetchError as e:
             log(f"  FAILED {co['name']}: {e} (keeping the previous cache entry)")
+            failed[co["name"]] = "rate limited" if "429" in str(e) else "error"
+            fc = cache.setdefault("fail_counts", {}).setdefault(co["name"], {"count": 0})
+            fc["count"] += 1
+            fc["last_error"] = str(e)[:200]
+            fc["last_at"] = dt.date.today().isoformat()
             time.sleep(5)
             continue
         since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
@@ -69,16 +76,49 @@ def refresh(profile: Profile, log=print) -> dict:
             "window_days": days,
             "postings": [p.to_dict() for p in matches],
         }
+        ok.append(co["name"])
+        cache.setdefault("fail_counts", {}).pop(co["name"], None)
         log(f"  {co['name']}: {len(posts)} postings, {len(matches)} title matches cached "
             f"({time.monotonic() - t0:.0f}s)")
         time.sleep(5)                              # one company at a time, gently
     # Drop companies no longer searched
     names = {c["name"] for c in companies}
     cache["companies"] = {k: v for k, v in cache["companies"].items() if k in names}
+    cache["fail_counts"] = {k: v for k, v in (cache.get("fail_counts") or {}).items() if k in names}
     cache["updated_at"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+    # What this refresh did, for the tracker's Run Log (cloud runs copy it there)
+    cache["last_refresh"] = {
+        "started_at": now.isoformat(timespec="seconds"),
+        "finished_at": cache["updated_at"],
+        "companies": len(companies),
+        "ok": ok,
+        "failed": failed,
+    }
     DATA.mkdir(exist_ok=True)
     CACHE.write_text(json.dumps(cache, indent=1) + "\n", encoding="utf-8")
     return cache
+
+
+def refresh_status(cache: dict | None = None, now: dt.datetime | None = None) -> str:
+    """One line on the last Workday refresh, for the Run Log, in local time.
+    Example: "Dec 3 3:52 PM, 10 of 11 ok, AstraZeneca rate limited"."""
+    from .pipeline import LOCAL_TZ
+    cache = read_cache() if cache is None else cache
+    at = cache.get("updated_at")
+    if not at:
+        return "never refreshed"
+    t = dt.datetime.fromisoformat(at)
+    now = now or dt.datetime.now(dt.timezone.utc)
+    local = t.astimezone(LOCAL_TZ)
+    text = f"{local:%b} {local.day} {local:%I:%M %p}".replace(" 0", " ")
+    info = cache.get("last_refresh") or {}
+    if info:
+        text += f", {len(info.get('ok', []))} of {info.get('companies', 0)} ok"
+        text += "".join(f", {name} {why}" for name, why in (info.get("failed") or {}).items())
+    hours = (now - t).total_seconds() / 3600
+    if hours > 12:
+        text += f", {hours / 24:.1f} days old" if hours >= 48 else f", {hours:.0f} hours old"
+    return text
 
 
 def cached_postings(name: str, cache: dict) -> tuple[list[Posting], str] | None:

@@ -1,0 +1,621 @@
+"""The Companies tab of the tracker Sheet decides which companies runs search.
+
+Code cannot reach the Sheet. Each scheduled run's Claude session reads the tab
+with the Claude Docs connector, saves it to out/companies_cells.json and runs
+`python -m jobfinder companies pull`, which keeps a snapshot in
+data/companies_sheet.json. Every command then searches the merged list:
+companies.toml keeps the technical settings (Workday filters, hosts), the
+Sheet decides who is searched.
+
+  Searched unchecked      not searched (the row stays)
+  row deleted             not searched (more than MAX_REMOVED at once is taken as a bad read)
+  row with a name only    feed looked up (discover.py), searched once found
+  5 failed searches       logged, unchecked in the Sheet, Readable "Failing"
+
+After record, `companies writeback` plans the Sheet edits for the columns runs
+own (Last Searched, Readable, Run Note, ATS and Board for rows it found, Searched
+only when it turns a failing company off) into out/companies_writeback.json. The
+session applies them, then `companies written` marks them done. Company,
+Curated Filter, Notes and Favorite are never written for existing rows.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+from pathlib import Path
+
+from .config import DATA, OUT
+from .discover import LABELS, SUPPORTED, discover
+from .filters import normalize
+
+SNAPSHOT = DATA / "companies_sheet.json"
+FAILS = DATA / "source_failures.json"
+FOUND = DATA / "companies_found.json"            # written by cloud runs
+FOUND_HOME = DATA / "companies_found_home.json"  # written by the home PC (careers page scans)
+CELLS = OUT / "companies_cells.json"            # readCells of Companies A2:B<n>
+CELLS_EXTRA = OUT / "companies_cells_extra.json"  # readCells of the C:D ranges pull asks for
+NEED = OUT / "companies_need.json"
+WRITEBACK = OUT / "companies_writeback.json"
+
+SHEET = "Companies"
+COLUMNS = ["Company", "Searched", "ATS", "Board or Host", "Curated Filter", "Last Searched",
+           "Notes", "Readable", "Run Note", "Favorite"]
+COL = {name: chr(ord("A") + i) for i, name in enumerate(COLUMNS)}
+MAX_FAILS = 5
+MAX_REMOVED = 25
+
+
+def key(name: str) -> str:
+    return normalize(name)
+
+
+def _load(path: Path, default):
+    if not path.exists():
+        return default
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _save(path: Path, data) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def read_found() -> dict:
+    """Cloud and home PC discovery records; the newer check wins."""
+    out = dict(_load(FOUND, {}))
+    for k, rec in _load(FOUND_HOME, {}).items():
+        cur = out.get(k)
+        if cur is None or cur.get("readable") == "Checking" or rec.get("checked_at", "") >= cur.get("checked_at", ""):
+            out[k] = rec
+    return out
+
+
+def _matches(rec: dict | None, r: dict) -> bool:
+    """A discovery record still answers a row: same ATS and Board or Host as when
+    it was looked up, or the values the run itself filled in from it."""
+    if not rec:
+        return False
+    if rec.get("input") == _input(r):
+        return True
+    co = rec.get("company") or {}
+    filled = [LABELS.get(co.get("ats")), co.get("board") or co.get("host")]
+    ins = rec.get("input") or [None, None]
+    return all(r.get(f) in (ins[i], filled[i]) for i, f in enumerate(("ats", "board")))
+
+
+def _searched(v) -> bool:
+    """A blank box counts as checked: a new row is searched unless unchecked."""
+    if isinstance(v, str):
+        return v.strip().upper() not in ("FALSE", "NO", "0")
+    return v is not False
+
+
+# ---- merging ----------------------------------------------------------------
+
+def merge(toml_companies: list[dict], snap: dict | None = None, found: dict | None = None) -> list[dict]:
+    """companies.toml with the Sheet's decisions applied. Without a snapshot
+    (the Sheet was never read) the toml list stands as it is."""
+    snap = _load(SNAPSHOT, {}) if snap is None else snap
+    if not snap.get("rows"):
+        return toml_companies
+    found = read_found() if found is None else found
+    rows: dict[str, dict] = {}
+    for r in snap["rows"]:
+        rows.setdefault(key(r["name"]), r)
+    seen = set(snap.get("seen", []))
+    off = snap.get("auto_off", {})
+    out, have = [], set()
+    for c in toml_companies:
+        c = dict(c)
+        k = key(c["name"])
+        have.add(k)
+        r = rows.get(k)
+        if r is not None:
+            c["enabled"] = _searched(r.get("searched"))
+        elif k in seen:
+            c["enabled"] = False                  # deleted from the Sheet
+        if k in off:
+            c["enabled"] = False
+        out.append(c)
+    for k, r in rows.items():
+        if k in have:
+            continue
+        rec = found.get(k)
+        if rec and rec.get("company") and _matches(rec, r):
+            out.append(dict(rec["company"], name=r["name"], sheet_only=True,
+                            enabled=_searched(r.get("searched")) and k not in off))
+    return out
+
+
+def _input(r: dict) -> list:
+    return [r.get("ats") or None, r.get("board") or None]
+
+
+# ---- pull: the Sheet into the snapshot --------------------------------------
+
+def cells_by_row(raw) -> dict[int, list]:
+    """readCells results (one, or a list of parts) as saved by the session: row -> values."""
+    parts = raw if isinstance(raw, list) else [raw]
+    cells: dict[int, list] = {}
+    for p in parts:
+        p = p.get("value", p) if isinstance(p, dict) else p
+        rows = p.get("rows", p) if isinstance(p, dict) else {}
+        for n, vals in (rows or {}).items():
+            cells[int(n)] = list(vals)
+    return cells
+
+
+def parse_cells(raw) -> list[dict]:
+    """Companies A2:B<n> (or A2:D<n>) into rows {row, name, searched, ats, board}.
+    ats and board are None when only A:B was read."""
+    cells = {n: v + [None] * (4 - len(v)) for n, v in cells_by_row(raw).items()}
+    out = []
+    for n in sorted(cells):
+        name, searched, ats, board = cells[n][:4]
+        if n < 2 or not isinstance(name, str) or not name.strip() or name.strip() == "Company":
+            continue
+        out.append({"row": n, "name": name.strip(), "searched": searched,
+                    "ats": str(ats).strip() if ats else None,
+                    "board": str(board).strip() if board else None})
+    return out
+
+
+def _ranges(rows: list[int]) -> list[str]:
+    out = []
+    for first, vals in _blocks([(n, None) for n in rows]):
+        last = first + len(vals) - 1
+        out.append(f"C{first}:D{last}" if last > first else f"C{first}:D{first}")
+    return out
+
+
+def pull(toml_companies: list[dict], raw, log=print, extra=None) -> int:
+    """Returns 0 when the snapshot is saved, 2 when ATS and Board are needed for
+    some rows first (out/companies_need.json lists the ranges), 1 on a bad read."""
+    snap = _load(SNAPSHOT, {})
+    prev_rows = {key(r["name"]): r for r in snap.get("rows", [])}
+    rows = parse_cells(raw)
+    if not rows:
+        log("Companies tab read came back empty; keeping the last snapshot")
+        return 1
+    # ATS and Board matter only for rows not in companies.toml. Only A:B is read
+    # each run; C:D is read for those rows alone.
+    toml_keys0 = {key(c["name"]) for c in toml_companies}
+    extra_cells = cells_by_row(extra) if extra else {}
+    need = []
+    for r in rows:
+        if key(r["name"]) in toml_keys0 or r["ats"] or r["board"]:
+            continue
+        cd = extra_cells.get(r["row"])
+        if cd is not None:
+            cd = cd + [None] * (2 - len(cd))
+            r["ats"] = str(cd[0]).strip() if cd[0] else None
+            r["board"] = str(cd[1]).strip() if cd[1] else None
+        elif extra is None:
+            need.append(r["row"])
+    if need:
+        _save(NEED, {"ranges": _ranges(need)})
+        log("Read ATS and Board for rows not in companies.toml, save the results as a JSON list to "
+            "out/companies_cells_extra.json, then run pull again. Ranges: " + ", ".join(_ranges(need)))
+        return 2
+    if prev_rows and len(rows) < len(prev_rows) / 2:
+        log(f"Companies tab read has {len(rows)} rows, the last had {len(prev_rows)}; "
+            "taken as a bad read, keeping the last snapshot")
+        return 1
+    today = dt.date.today().isoformat()
+    now_keys = {key(r["name"]) for r in rows}
+    seen = set(snap.get("seen", []))
+    gone = sorted(k for k in seen if k not in now_keys)
+    if len(gone) > MAX_REMOVED:
+        log(f"{len(gone)} rows missing from the Companies tab, more than {MAX_REMOVED}: "
+            "deletions ignored this run. Delete fewer at a time, or uncheck Searched")
+        keep = [prev_rows[k] for k in gone if k in prev_rows]
+        rows += [dict(r, row=None) for r in keep]
+        now_keys |= {key(r["name"]) for r in keep}
+        gone = []
+    removed = dict(snap.get("removed", {}))
+    for k in gone:
+        removed.setdefault(k, today)
+    for k in now_keys:
+        removed.pop(k, None)
+
+    # A company turned off for failing comes back when its box is checked again
+    off = dict(snap.get("auto_off", {}))
+    fails = _load(FAILS, {})
+    back = []
+    for r in rows:
+        k = key(r["name"])
+        p = prev_rows.get(k)
+        if k in off and _searched(r["searched"]) and p is not None and not _searched(p.get("searched")):
+            off.pop(k)
+            fails.pop(r["name"], None)
+            # Workday failures are counted on the home PC; start this company's count over
+            wd = (_wd_fails().get(r["name"]) or {}).get("count", 0)
+            snap.setdefault("rechecked", {})[k] = wd
+            back.append(r["name"])
+
+    # Look up rows that are not in companies.toml
+    toml_keys = {key(c["name"]) for c in toml_companies}
+    found = _load(FOUND, {})
+    home = _load(FOUND_HOME, {})
+    looked = []
+    for r in rows:
+        k = key(r["name"])
+        if k in toml_keys or r.get("row") is None:
+            continue
+        rec = found.get(k)
+        if _matches(rec, r) and rec.get("readable") != "Checking":
+            continue
+        h = home.get(k)
+        if _matches(h, r):
+            continue                                       # the home PC already checked it
+        found[k] = discover(r["name"], r.get("ats"), r.get("board"), web=False)
+        looked.append(f"{r['name']}: {found[k]['readable']} ({found[k]['note']})")
+
+    snap.update({"read_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+                 "rows": rows, "seen": sorted(seen | now_keys), "removed": removed, "auto_off": off})
+    snap.setdefault("written", {})
+    _save(SNAPSHOT, snap)
+    _save(FOUND, found)
+    _save(FAILS, fails)
+
+    unchecked = [r["name"] for r in rows if not _searched(r["searched"])]
+    log(f"Companies tab: {len(rows)} rows, {len(unchecked)} unchecked")
+    if gone:
+        log(f"  Deleted from the tab, no longer searched: {', '.join(gone)}")
+    if back:
+        log(f"  Checked again after failing, searched again: {', '.join(back)}")
+    for line in looked:
+        log(f"  Looked up {line}")
+    return 0
+
+
+# ---- Sheet revision: skip the read when nothing changed ---------------------
+
+def check_revision(revision: int, log=print) -> int:
+    """Step 0. The workbook's revision now, from readSheets. Prints SKIP when it
+    is the revision the last run left it at (nobody edited since), else READ."""
+    snap = _load(SNAPSHOT, {})
+    snap["read_revision"] = revision
+    if snap.get("rows"):
+        _save(SNAPSHOT, snap)
+    if snap.get("rows") and snap.get("clean_revision") == revision:
+        log(f"SKIP: the Sheet is unchanged since the last run (revision {revision}); using the snapshot")
+        return 0
+    log(f"READ: the Sheet changed since the last run (revision {revision}); read Companies A2:B<last row>")
+    return 0
+
+
+def record_revision(before: int, after: int, updates: int, log=print) -> int:
+    """End of the run. `before` is the revision readSheets gave just before the
+    run's own Sheet writes, `after` the one its last update returned, `updates`
+    how many applyEdits it sent. If nobody else edited since step 0 and between
+    those writes, `after` is a revision the next run can skip reading at."""
+    snap = _load(SNAPSHOT, {})
+    if not snap:
+        return 0
+    clean = before == snap.get("read_revision") and after == before + updates
+    snap["clean_revision"] = after if clean else None
+    _save(SNAPSHOT, snap)
+    log(f"Sheet revision {after} recorded" + ("" if clean else
+        "; the Sheet was edited during the run, so the next run reads the Companies tab"))
+    return 0
+
+
+# ---- failures ---------------------------------------------------------------
+
+def _wd_fails() -> dict:
+    from .workday_cache import read_cache
+    return read_cache().get("fail_counts") or {}
+
+
+def record_failures(source_ok: dict, failed: dict[str, str], log=print) -> list[str]:
+    """Count failed searches in a row per company. Returns companies that just
+    reached MAX_FAILS; they are turned off and unchecked by the next writeback."""
+    fails = _load(FAILS, {})
+    today = dt.date.today().isoformat()
+    for name in source_ok:
+        fails.pop(name, None)
+    for name, err in failed.items():
+        f = fails.setdefault(name, {"count": 0, "since": today})
+        f["count"] += 1
+        f["last_error"] = err[:200]
+        f["last_at"] = today
+    _save(FAILS, fails)
+    # Workday is read from the home PC, which counts its own failures
+    snap = _load(SNAPSHOT, {})
+    off = snap.get("auto_off", {})
+    rechecked = snap.get("rechecked", {})
+    wd = _wd_fails()
+    for k in list(rechecked):                    # the home PC's count started over
+        n = next((f.get("count", 0) for nm, f in wd.items() if key(nm) == k), 0)
+        if n < rechecked[k]:
+            rechecked.pop(k)
+    newly = []
+    for name, f in list(fails.items()) + list(_wd_fails().items()):
+        n = f.get("count", 0) - rechecked.get(key(name), 0)
+        if n >= MAX_FAILS and key(name) not in off:
+            off[key(name)] = {"name": name, "at": today, "count": f["count"],
+                              "error": f.get("last_error", ""), "unchecked": False}
+            newly.append(name)
+    if snap:
+        snap["auto_off"] = off
+        snap["rechecked"] = rechecked
+        _save(SNAPSHOT, snap)
+    for name in newly:
+        log(f"  {name}: {MAX_FAILS} failed searches in a row; turned off and unchecked in the Sheet")
+    return newly
+
+
+# ---- writeback: run owned columns back to the Sheet -------------------------
+
+def _local(iso: str | None):
+    if not iso:
+        return None
+    from .pipeline import LOCAL_TZ
+    t = dt.datetime.fromisoformat(iso)
+    if t.tzinfo:
+        t = t.astimezone(LOCAL_TZ)
+    return t.strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def _board_text(c: dict) -> str | None:
+    return c.get("board") or c.get("host")
+
+
+def desired(toml_companies: list[dict], snap: dict, state: dict, found: dict) -> dict[str, dict]:
+    """Per company key: the values runs own, by column letter."""
+    fails = _load(FAILS, {})
+    wd_fails = _wd_fails()
+    by_key = {key(c["name"]): c for c in toml_companies}
+    off = snap.get("auto_off", {})
+    out = {}
+    for r in snap.get("rows", []):
+        if r.get("row") is None:
+            continue
+        k = key(r["name"])
+        v: dict = {}
+        c = by_key.get(k)
+        rec = found.get(k) if c is None else None
+        name = c["name"] if c else r["name"]
+        if c is not None:
+            readable = "Yes" if c.get("ats") in SUPPORTED else "No"
+            note = None
+            if readable == "No":
+                label = LABELS.get(c.get("ats"), c.get("ats") or "Unknown")
+                note = ("No supported feed found yet" if c.get("ats") in (None, "unknown")
+                        else f"Uses {label}; no reader yet")
+        elif _matches(rec, r):
+            readable, note = rec.get("readable", "No"), rec.get("note")
+            co = rec.get("company")
+            if co and not r.get("ats"):
+                v[COL["ATS"]] = LABELS[co["ats"]]
+            if co and not r.get("board"):
+                v[COL["Board or Host"]] = _board_text(co)
+        else:
+            readable, note = "Checking", "Looked up on the next run"
+        f = fails.get(name) or wd_fails.get(name)
+        if k in off:
+            o = off[k]
+            readable = "Failing"
+            note = f"Turned off {o['at']} after {o['count']} failed searches in a row. Last error: {o.get('error', '')}"
+            if not o.get("unchecked") and _searched(r.get("searched")):
+                v[COL["Searched"]] = False
+        elif f and f.get("count"):
+            note = f"{f['count']} failed searches in a row. Last error: {f.get('last_error', '')}"
+        v[COL["Readable"]] = readable
+        v[COL["Run Note"]] = note
+        last = _local(state.get(name))
+        if last:                                 # a date, so the cell changes once a day, not every run
+            v[COL["Last Searched"]] = {"date": last[:10]}
+        out[k] = v
+    return out
+
+
+def _blocks(cells: list[tuple[int, object]]) -> list[tuple[int, list]]:
+    """Consecutive rows into blocks: [(first row, [values])]."""
+    out: list[tuple[int, list]] = []
+    for row, val in sorted(cells, key=lambda x: x[0]):
+        if out and out[-1][0] + len(out[-1][1]) == row:
+            out[-1][1].append(val)
+        else:
+            out.append((row, [val]))
+    return out
+
+
+def _block_edits(col: str, first: int, vals: list) -> list[dict]:
+    """Edits for one block of rows. A long run of one value (the day's Last
+    Searched date, Readable "Yes") is written once and copied in doubling steps,
+    so a run's edits stay small however many rows the tab has."""
+    edits, i, pending = [], 0, []
+
+    def flush(at):
+        if pending:
+            edits.append({"kind": "writeCells", "sheet": SHEET, "topLeft": f"{col}{at}",
+                          "rows": [[x] for x in pending]})
+    start = first
+    while i < len(vals):
+        j = i
+        while j < len(vals) and vals[j] == vals[i]:
+            j += 1
+        n = j - i
+        if n >= 16:
+            flush(start)
+            pending = []
+            top = first + i
+            edits.append({"kind": "writeCells", "sheet": SHEET, "topLeft": f"{col}{top}", "rows": [[vals[i]]]})
+            done = 1
+            while done < n:
+                k = min(done, n - done)
+                src = f"{col}{top}" if k == 1 else f"{col}{top}:{col}{top + k - 1}"
+                edits.append({"kind": "copyCells", "sheet": SHEET, "range": src,
+                              "toSheet": SHEET, "toTopLeft": f"{col}{top + done}"})
+                done += k
+            start = first + j
+        else:
+            if not pending:
+                start = first + i
+            pending += vals[i:j]
+        i = j
+    flush(start)
+    return edits
+
+
+def plan_writeback(toml_companies: list[dict], log=print) -> dict | None:
+    from .store import read_source_state
+    snap = _load(SNAPSHOT, {})
+    if not snap.get("rows"):
+        log("No Companies tab snapshot yet; nothing to write back")
+        return None
+    state = read_source_state()
+    found = read_found()
+    want = desired(toml_companies, snap, state, found)
+    written = snap.get("written", {})
+    rownum = {key(r["name"]): r["row"] for r in snap["rows"] if r.get("row")}
+    by_col: dict[str, list] = {}
+    record: dict[str, dict] = {}
+    for k, vals in want.items():
+        for col, val in vals.items():
+            if written.get(k, {}).get(col, "__none__") == val:
+                continue
+            if val is None and col not in written.get(k, {}):
+                continue                         # never written, nothing to clear
+            by_col.setdefault(col, []).append((rownum[k], val))
+            record.setdefault(k, {})[col] = val
+    edits = []
+    for col, cells in sorted(by_col.items()):
+        for first, vals in _blocks(cells):
+            edits += _block_edits(col, first, vals)
+
+    # Companies in companies.toml that the Sheet has never had: new rows at the bottom
+    seen = set(snap.get("seen", []))
+    last = max(r["row"] for r in snap["rows"] if r.get("row"))
+    new = [c for c in toml_companies if key(c["name"]) not in seen]
+    appended = []
+    if new:
+        rows = []
+        for c in new:
+            readable = "Yes" if c.get("ats") in SUPPORTED else "No"
+            curated = ("Job family" if c.get("facets") else "Keyword search") if c.get("ats") == "workday" else None
+            rows.append([c["name"], c.get("enabled", True), LABELS.get(c.get("ats"), c.get("ats")),
+                         _board_text(c), curated, _local(state.get(c["name"])) and {"date": _local(state.get(c["name"]))[:10]},
+                         c.get("note"), readable, None, False])
+            appended.append(c["name"])
+        appends = [{"kind": "insertRows", "sheet": SHEET, "besideRow": last, "side": "below", "count": len(rows)},
+                   {"kind": "writeCells", "sheet": SHEET, "topLeft": f"A{last + 1}", "rows": rows}]
+    else:
+        appends = []
+
+    # Parts small enough for one update each: about 5,000 cells and 64 operations
+    # at most (a writeCells counts up to 2, a copyCells up to 5)
+    updates, part, cells, ops = [], [], 0, 0
+    for e in edits:
+        n = len(e.get("rows", []))
+        o = 5 if e["kind"] == "copyCells" else 2
+        if part and (ops + o > 60 or cells + n > 3000):
+            updates.append(part)
+            part, cells, ops = [], 0, 0
+        part.append(e)
+        cells += n
+        ops += o
+    if part:
+        updates.append(part)
+    if appends:
+        updates.append(appends)
+
+    rows_sorted = sorted((r for r in snap["rows"] if r.get("row")), key=lambda r: r["row"])
+    picks = {rows_sorted[0]["row"]: rows_sorted[0], rows_sorted[-1]["row"]: rows_sorted[-1],
+             rows_sorted[len(rows_sorted) // 2]["row"]: rows_sorted[len(rows_sorted) // 2]}
+    plan = {
+        "sheet": SHEET,
+        "verify": [{"cell": f"A{n}", "value": r["name"]} for n, r in sorted(picks.items())],
+        "updates": updates,
+        "record": record,
+        "appended": appended,
+        "summary": f"{sum(len(u) for u in updates)} edits in {len(updates)} updates; "
+                   f"{len(record)} rows changed; {len(appended)} rows added",
+    }
+    _save(WRITEBACK, plan)
+    log(f"Companies tab writeback: {plan['summary']} (out/companies_writeback.json)")
+    return plan
+
+
+def mark_written(log=print) -> int:
+    plan = _load(WRITEBACK, None)
+    if not plan:
+        log("No out/companies_writeback.json")
+        return 1
+    snap = _load(SNAPSHOT, {})
+    written = snap.setdefault("written", {})
+    for k, vals in plan["record"].items():
+        written.setdefault(k, {}).update(vals)
+    off = snap.get("auto_off", {})
+    for k, vals in plan["record"].items():
+        if COL["Searched"] in vals and k in off:
+            off[k]["unchecked"] = True
+            for r in snap["rows"]:
+                if key(r["name"]) == k:
+                    r["searched"] = False
+    if plan.get("appended"):
+        last = max(r["row"] for r in snap["rows"] if r.get("row"))
+        for i, name in enumerate(plan["appended"], 1):
+            snap["rows"].append({"row": last + i, "name": name, "searched": True, "ats": None, "board": None})
+        snap["seen"] = sorted(set(snap.get("seen", [])) | {key(n) for n in plan["appended"]})
+    _save(SNAPSHOT, snap)
+    WRITEBACK.unlink()
+    log(f"Companies tab writeback recorded: {plan['summary']}")
+    return 0
+
+
+# ---- home PC: careers page scans -------------------------------------------
+
+def discover_pending(toml_companies: list[dict], web: bool = False, log=print) -> int:
+    """Rows still "Checking" (a careers page link the cloud cannot open): scan
+    them. Run by scripts/workday_refresh.py on the home PC with web=True."""
+    snap = _load(SNAPSHOT, {})
+    toml_keys = {key(c["name"]) for c in toml_companies}
+    found, home = _load(FOUND, {}), _load(FOUND_HOME, {})
+    n = 0
+    for r in snap.get("rows", []):
+        k = key(r["name"])
+        if k in toml_keys or r.get("row") is None or _matches(home.get(k), r):
+            continue
+        rec = found.get(k)
+        if _matches(rec, r) and rec.get("readable") != "Checking":
+            continue
+        home[k] = discover(r["name"], r.get("ats"), r.get("board"), web=web)
+        log(f"  Looked up {r['name']}: {home[k]['readable']} ({home[k]['note']})")
+        n += 1
+    if n:
+        _save(FOUND_HOME, home)
+    return 0
+
+
+# ---- preview ----------------------------------------------------------------
+
+def preview(toml_companies: list[dict], log=print) -> int:
+    snap = _load(SNAPSHOT, {})
+    if not snap.get("rows"):
+        log("No Companies tab snapshot yet (data/companies_sheet.json). Runs use companies.toml as is.")
+        return 0
+    merged = merge(toml_companies, snap)
+    before = {c["name"]: c.get("enabled", True) for c in toml_companies}
+    after = {c["name"]: c.get("enabled", True) for c in merged}
+    off = [n for n in after if before.get(n, True) and not after[n] and n in before]
+    on = [n for n in after if n in before and not before[n] and after[n]]
+    extra = [c["name"] for c in merged if c.get("sheet_only")]
+    found = read_found()
+    rows_keys = {key(r["name"]) for r in snap["rows"]}
+    pending = [r["name"] for r in snap["rows"]
+               if key(r["name"]) not in {key(n) for n in before} and r["name"] not in extra]
+    log(f"Snapshot read {snap.get('read_at')}: {len(snap['rows'])} rows")
+    log(f"Searched after merge: {sum(after.values())} of {len(after)} "
+        f"(companies.toml alone: {sum(before.values())})")
+    log(f"Turned off by the Sheet: {', '.join(off) or 'none'}")
+    log(f"Turned on by the Sheet: {', '.join(on) or 'none'}")
+    log(f"Added from the Sheet: {', '.join(extra) or 'none'}")
+    log("Waiting for a feed: " + (", ".join(f"{n} ({(found.get(key(n)) or {}).get('note', 'not looked up')})"
+                                             for n in pending) or "none"))
+    log(f"Never on the Sheet (will be added): "
+        f"{', '.join(n for n in before if key(n) not in set(snap.get('seen', [])) and key(n) not in rows_keys) or 'none'}")
+    log(f"Turned off for failing: {', '.join(o['name'] for o in snap.get('auto_off', {}).values()) or 'none'}")
+    return 0

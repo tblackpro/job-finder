@@ -86,11 +86,18 @@ def fetch_ashby(co: dict, terms: list[str]) -> list[Posting]:
             lo, hi, txt = parse_salary_range(desc)
         locs = [j.get("location", "")] + [
             (s.get("location") or "") for s in j.get("secondaryLocations", []) or []]
+        # Ashby sets isRemote on hybrid roles too; workplaceType (Remote, Hybrid,
+        # OnSite) is the reliable field, so it wins whenever it is present.
+        wt = (j.get("workplaceType") or "").strip()
+        remote = (wt.lower() == "remote") if wt else bool(j.get("isRemote"))
+        loc = "; ".join(l for l in locs if l)
+        if wt and wt.lower() not in loc.lower():
+            loc = f"{loc} ({'Onsite' if wt.lower() == 'onsite' else wt})" if loc else wt
         out.append(Posting(
             source="ashby", company=co["name"], title=j.get("title", ""),
-            location="; ".join(l for l in locs if l), url=j.get("jobUrl", ""),
+            location=loc, url=j.get("jobUrl", ""),
             ext_id=j.get("id", ""),
-            remote=bool(j.get("isRemote")) or (j.get("workplaceType") == "Remote") or None,
+            remote=remote or None,
             posted_at=j.get("publishedAt", ""),
             salary_min=lo, salary_max=hi, salary_text=txt, description=desc[:12000],
         ))
@@ -390,7 +397,206 @@ def icims_detail(p: Posting, co: dict | None = None) -> None:
     p.salary_min, p.salary_max, p.salary_text = parse_salary_range(p.description)
 
 
+# ------------------------------------------------------------------ Rippling
+# Rippling's public board API. The list has title, location and link only; the
+# posting date, description and pay come from the detail call.
+_RIPPLING = "https://api.rippling.com/platform/api/ats/v1/board"
+
+
+def fetch_rippling(co: dict, terms: list[str]) -> list[Posting]:
+    data = get_json(f"{_RIPPLING}/{co['board']}/jobs")
+    out = []
+    for j in data or []:
+        loc = (j.get("workLocation") or {}).get("label", "")
+        out.append(Posting(
+            source="rippling", company=co["name"], title=j.get("name", ""),
+            location=loc, url=j.get("url", ""), ext_id=j.get("uuid", ""),
+            remote="remote" in loc.lower() or None,
+        ))
+    return out
+
+
+def rippling_detail(p: Posting, co: dict | None = None) -> None:
+    if not co:
+        return
+    d = get_json(f"{_RIPPLING}/{co['board']}/jobs/{p.ext_id}")
+    desc = d.get("description") or {}
+    p.description = html_to_text((desc.get("role") or "") + "\n" + (desc.get("company") or ""))[:12000]
+    p.posted_at = p.posted_at or d.get("createdOn") or ""
+    locs = [l for l in d.get("workLocations") or [] if l]
+    if locs:
+        p.location = "; ".join(locs)
+    p.salary_min, p.salary_max, p.salary_text = parse_salary_range(p.description)
+    for r in d.get("payRangeDetails") or []:
+        lo, hi = r.get("rangeStart"), r.get("rangeEnd")
+        if lo and hi and str(r.get("frequency", "")).upper() in ("", "YEAR", "YEARLY", "ANNUAL"):
+            p.salary_min, p.salary_max = float(lo), float(hi)
+            p.salary_text = f"${float(lo):,.0f} to ${float(hi):,.0f}"
+            break
+
+
+# ------------------------------------------------------------------- Radancy
+# Radancy (TalentBrew) career sites, often in front of Taleo. Its search
+# endpoint returns the result cards as HTML inside JSON; each job page carries a
+# schema.org JobPosting with the date, description and qualifications.
+_RADANCY_CARD = _re.compile(
+    r'<a href="(/job/[^"]+)" data-job-id="(\d+)"[^>]*>\s*(?:<div>\s*)?<h2>(.*?)</h2>.*?'
+    r'class="job-location[^"]*">(.*?)</span>', _re.S)
+
+
+def fetch_radancy(co: dict, terms: list[str]) -> list[Posting]:
+    """Optional co["facets"] = { "<data-field-name>" = ["<data-id>", ...] } narrows
+    the search the way the site's own filter checkboxes do (custom facets).
+    Optional co["countries"] = ["<data-id>", ...] applies country checkboxes, and
+    co["newest_first"] = true sorts by date so max_pages covers the latest postings."""
+    host = co["host"]                                    # e.g. www.example-jobs.org
+    per_page = 50
+    facets = {}
+    for field, ids in (co.get("facets") or {}).items():
+        for fid in ids:
+            n = len(facets) // 6
+            facets.update({
+                f"FacetFilters[{n}].ID": fid, f"FacetFilters[{n}].FacetType": 5,
+                f"FacetFilters[{n}].Count": 0, f"FacetFilters[{n}].Display": fid,
+                f"FacetFilters[{n}].IsApplied": "true", f"FacetFilters[{n}].FieldName": field})
+    for cid in co.get("countries") or []:
+        n = len(facets) // 6
+        facets.update({
+            f"FacetFilters[{n}].ID": cid, f"FacetFilters[{n}].FacetType": 2,
+            f"FacetFilters[{n}].Count": 0, f"FacetFilters[{n}].Display": cid,
+            f"FacetFilters[{n}].IsApplied": "true", f"FacetFilters[{n}].FieldName": ""})
+    sort = 1 if co.get("newest_first") else 0
+    seen, out = set(), []
+    for term in co.get("terms", terms):
+        for page in range(1, int(co.get("max_pages", 3)) + 1):
+            time.sleep(1.0)
+            q = _up.urlencode({
+                "ActiveFacetID": 0, "CurrentPage": page, "RecordsPerPage": per_page,
+                "Distance": 50, "RadiusUnitType": 0, "Keywords": term, "Location": "",
+                "ShowRadius": "False", "IsPagination": "False", "FacetType": 0,
+                "SearchResultsModuleName": "Search Results",   # no filter menu: it can be megabytes
+                "SortCriteria": sort, "SortDirection": sort, "SearchType": 5, **facets})
+            d = get_json(f"https://{host}/search-jobs/results?{q}",
+                         headers={"X-Requested-With": "XMLHttpRequest"})
+            cards = _RADANCY_CARD.findall(d.get("results") or "")
+            for path, job_id, title, loc in cards:
+                if job_id in seen:
+                    continue
+                seen.add(job_id)
+                # "Reno, NV, Remote, Regular, Full-time, Day shift, 40 hours"
+                parts = [x.strip() for x in _html.unescape(loc).split(",") if x.strip()]
+                setup = next((x for x in parts if x in ("Remote", "Flexible", "Onsite", "Hybrid")), "")
+                place = ", ".join(parts[:2]) if setup else ", ".join(parts)
+                clean_title = _html.unescape(_re.sub(r"<[^>]+>", "", title)).strip()
+                # Some sites mark it in the title ("... - Remote"). "Remote in Boston" and
+                # "Remote within Ohio" are limited to those places, so they are not
+                if not setup and _re.search(r"\bRemote\b(?!\s+(?:in|within|from|for)\b)",
+                                            clean_title, _re.I):
+                    setup = "Remote"
+                out.append(Posting(
+                    source="radancy", company=co["name"],
+                    title=clean_title,
+                    location=place + (f" ({setup})" if setup else ""),
+                    url=f"https://{host}{path}", ext_id=job_id,
+                    remote=True if setup == "Remote" else None,
+                ))
+            if len(cards) < per_page:
+                break
+    return out
+
+
+def radancy_detail(p: Posting, co: dict | None = None) -> None:
+    import json as _json
+    body = _request(p.url, headers={"Accept": "text/html"}).decode("utf-8", "ignore")
+    for m in _re.findall(r'<script[^>]*ld\+json[^>]*>(.*?)</script>', body, _re.S):
+        try:
+            d = _json.loads(m)
+        except ValueError:
+            continue
+        if isinstance(d, dict) and d.get("@type") == "JobPosting":
+            p.description = html_to_text(
+                (d.get("description") or "") + "\n" + (d.get("qualifications") or ""))[:12000]
+            p.posted_at = p.posted_at or d.get("datePosted") or ""
+            break
+    p.salary_min, p.salary_max, p.salary_text = parse_salary_range(p.description)
+
+
+# ------------------------------------------------------------------- Avature
+# Avature career portals (e.g. apply.deloitte.com). The search page lists cards
+# newest first with jobSort=date; each job page has the city list and a
+# schema.org JobPosting with the date and description.
+_AVATURE_CARD = _re.compile(
+    r'<a href="(https?://[^"]+/JobDetail/[^"]+/(\d+))" class="link">\s*(.*?)\s*</a>'
+    r'(.*?)</article>', _re.S)
+
+
+def _dt_today() -> str:
+    import datetime as _d
+    return _d.date.today().isoformat()
+
+
+def fetch_avature(co: dict, terms: list[str]) -> list[Posting]:
+    host = co["host"]                                    # e.g. apply.deloitte.com
+    portal = co.get("portal", "en_US/careers")
+    seen, out = set(), []
+    for term in co.get("terms", terms):
+        offset, size = 0, 0
+        for _ in range(int(co.get("max_pages", 5))):       # the site serves 10 per page
+            time.sleep(1.0)
+            q = _up.urlencode({"search": term, "listFilterMode": 1, "jobSort": "date",
+                               "jobRecordsPerPage": 50, "jobOffset": offset})
+            body = _request(f"https://{host}/{portal}/SearchJobs?{q}",
+                            headers={"Accept": "text/html"}).decode("utf-8", "ignore")
+            cards = _AVATURE_CARD.findall(body)
+            for url, job_id, title, rest in cards:
+                if job_id in seen:
+                    continue
+                seen.add(job_id)
+                spans = [_html.unescape(_re.sub(r"\s+", " ", s)).strip()
+                         for s in _re.findall(r"<span>(.*?)</span>", rest, _re.S)]
+                out.append(Posting(
+                    source="avature", company=co["name"],
+                    title=_html.unescape(_re.sub(r"<[^>]+>", "", title)).strip(),
+                    location=spans[-1] if spans else "", url=url, ext_id=job_id,
+                ))
+            size = size or len(cards)
+            if not cards or len(cards) < size:
+                break
+            offset += len(cards)
+    return out
+
+
+def avature_detail(p: Posting, co: dict | None = None) -> None:
+    import json as _json
+    body = _request(p.url, headers={"Accept": "text/html"}).decode("utf-8", "ignore")
+    block = _re.search(r'article__header--locations.*?</div>\s*</div>', body, _re.S)
+    if block:
+        cities = [_html.unescape(c).replace(", United States", "").strip()
+                  for c in _re.findall(r'<p class="paragraph">(.*?)</p>', block.group(0), _re.S)]
+        if cities:
+            p.location = "; ".join(cities)
+    for m in _re.findall(r'<script[^>]*ld\+json[^>]*>(.*?)</script>', body, _re.S):
+        try:
+            d = _json.loads(m)
+        except ValueError:
+            continue
+        if isinstance(d, dict) and d.get("@type") == "JobPosting":
+            posted = d.get("datePosted") or ""
+            # Some postings repeat the expiry date as datePosted; trust only past dates
+            if posted and posted != (d.get("validThrough") or "")[:10] and posted <= _dt_today():
+                p.posted_at = p.posted_at or posted
+            if not p.description and d.get("description"):
+                p.description = html_to_text(d["description"])[:12000]
+    p.salary_min, p.salary_max, p.salary_text = parse_salary_range(p.description)
+
+
+FETCHERS["avature"] = fetch_avature
+DETAIL["avature"] = avature_detail
 FETCHERS["workable"] = fetch_workable
 FETCHERS["icims"] = fetch_icims
+FETCHERS["rippling"] = fetch_rippling
+FETCHERS["radancy"] = fetch_radancy
+DETAIL["radancy"] = radancy_detail
 DETAIL["workable"] = workable_detail
 DETAIL["icims"] = icims_detail
+DETAIL["rippling"] = rippling_detail

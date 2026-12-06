@@ -2,9 +2,10 @@
 # own job system. Fast boards (Greenhouse, Ashby, Lever, Workable) cost one
 # request each; Workday and iCIMS take a few. Set enabled = false to pause one.
 #
-# ats: greenhouse | ashby | lever | workable | icims | workday
-# board: the board token (greenhouse, ashby, lever, workable)
-# host: the iCIMS host (icims), or with tenant and site (workday)
+# ats: greenhouse | ashby | lever | smartrecruiters | workable | icims | workday
+#      | rippling | radancy | avature
+# board: the board token (greenhouse, ashby, lever, smartrecruiters, workable, rippling)
+# host: the career site host (icims, radancy, avature), or with tenant and site (workday)
 # facets: Workday filters by facet id, usually job family (see README)
 
 [[company]]

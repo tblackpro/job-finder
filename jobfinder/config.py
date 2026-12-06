@@ -21,6 +21,7 @@ class Profile:
     filters: dict
     companies: list[dict]
     history: list[dict]
+    toml_companies: list[dict] | None = None   # companies.toml before the Sheet's decisions
 
     def documents(self) -> list[tuple[str, str]]:
         docs = []
@@ -52,4 +53,6 @@ def load_profile(name: str | None = None) -> Profile:
     if (path / "history.csv").exists():
         with open(path / "history.csv", newline="", encoding="utf-8") as f:
             history = list(csv.DictReader(f))
-    return Profile(name, path, filters, companies, history)
+    # The tracker Sheet's Companies tab decides who is searched (see companies.py)
+    from .companies import merge
+    return Profile(name, path, filters, merge(companies), history, companies)

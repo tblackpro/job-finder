@@ -24,6 +24,7 @@ USER_OWNED = {"Status", "My Notes"}
 RUN_COLUMNS = [
     "Run At", "Run Slot", "Result", "Mode", "Lookback Since", "Fetched",
     "Passed Filters", "New", "Evaluated", "Added", "Failed Sources", "Notes",
+    "Workday Refresh",
 ]
 
 ROLES = DATA / "roles.csv"

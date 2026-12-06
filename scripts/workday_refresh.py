@@ -43,7 +43,15 @@ def main() -> int:
         return 1
     n = sum(len(v["postings"]) for v in cache["companies"].values())
     log(f"  cache: {len(cache['companies'])} companies, {n} title matches")
+    # New Sheet rows with a careers page link: the cloud cannot open those sites
+    try:
+        from jobfinder.companies import discover_pending
+        discover_pending(load_profile().toml_companies, web=True, log=log)
+    except Exception as e:
+        log(f"  careers page lookups failed: {e!r}")
     git("add", "data/workday_cache.json")
+    if (REPO / "data" / "companies_found_home.json").exists():
+        git("add", "data/companies_found_home.json")
     if git("diff", "--cached", "--quiet") == 0:
         log("  no change to push")
         return 0

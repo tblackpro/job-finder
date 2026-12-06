@@ -5,6 +5,21 @@ them against a candidate profile. You (Claude) are the evaluator when
 `config/settings.toml` has `evaluator.mode = "plan"`.
 
 ## Scheduled search run (plan mode)
+0. Read the Sheet's Companies tab, which decides who is searched (see
+   `jobfinder/companies.py`), only if the Sheet changed. With the Claude Docs
+   connector (guide `topic.sheets` first; node, container and engine as in
+   step 7): `readSheets`, then `python -m jobfinder companies check <revision>`.
+   - SKIP: nobody edited the Sheet since the last run. Go to step 1.
+   - READ: `readCells` on `Companies` `A2:B<last row of filledRange>` (parts of
+     2,000 rows if larger). Save the result exactly as returned to
+     `out/companies_cells.json` (the `value` object, or a JSON list of them),
+     then `python -m jobfinder companies pull`. If it asks for ATS and Board
+     ranges (`C<r>:D<r>`, rows not in companies.toml), `readCells` each, save
+     them as a JSON list to `out/companies_cells_extra.json`, and run pull again.
+     Report what it prints.
+   If the Sheet cannot be reached, skip this step: runs use the last snapshot
+   in `data/companies_sheet.json`. Skip it too when `[tracker]` has no
+   sheet_id: runs then search `companies.toml` as it is.
 1. `python -m jobfinder fetch` (add `--lookback-hours N` only if asked).
    It can take 10 to 15 minutes. Run it in the background with a tool timeout
    of at least 60 minutes; a 10 minute timeout kills it before it writes output.
@@ -15,7 +30,7 @@ them against a candidate profile. You (Claude) are the evaluator when
    net. It rate limits often; a partial LinkedIn search is expected and is
    finished by the next run. A LinkedIn role from a company already searched
    directly is skipped, so the employer's own posting is preferred.
-2. If there are no candidates, run `python -m jobfinder record --note "no new postings"` and stop.
+2. If there are no candidates, run `python -m jobfinder record --note "no new postings"` and go to step 6.
 3. `python -m jobfinder context` writes `out/evaluator_context.md`. Read it fully.
    It contains the rubric, the output schema, and the candidate profile.
 4. Evaluate every candidate in `out/candidates.json` by that rubric. Write a JSON
@@ -43,6 +58,20 @@ them against a candidate profile. You (Claude) are the evaluator when
      dropdowns). Then the same for `Run Log` with the one `run_log` row.
      If a tab has no data rows yet (row 2 blank), `writeCells` at `A2` instead.
    - Never change existing rows: Status and My Notes are the user's.
+   - Companies tab: `record` wrote `out/companies_writeback.json` (none when
+     there is nothing to change). First `readCells` each cell in its `verify`
+     list; if any differs from the value given, the tab was re-sorted: skip the
+     writeback and say so. Otherwise send each list in `updates` as one
+     `applyEdits` edits list, in order, each on the revision the last returned.
+     Then run `python -m jobfinder companies written`.
+   - Last, `python -m jobfinder companies revision --before <revision from this
+     step's readSheets> --after <revision your last update returned> --updates
+     <number of applyEdits you sent this run>`, so the next run can skip reading
+     the Companies tab when nobody edits the Sheet. Commit and push `data/` again
+     (`Companies tab synced`). Runs write only Last Searched,
+     Readable, Run Note, ATS and Board or Host for rows they looked up, and
+     uncheck Searched only for a company that failed 5 searches in a row.
+     Company, Curated Filter, Notes and Favorite are never written on existing rows.
    If the Sheet cannot be reached, say so in the report; the CSVs in `data/`
    remain the record and the next run's rows still sync. Skip this step when
    `[tracker]` has no sheet_id.
@@ -58,6 +87,9 @@ format the rubric describes.
 - Never invent experience, metrics, tools, certifications, or compliance frameworks.
   Only the active profile folder is evidence. `overrides.md` beats everything else.
 - Never edit the Status or My Notes columns in `data/roles.csv`; they belong to the user.
+- The Sheet's Companies tab decides which companies are searched; companies.toml
+  keeps their technical settings. When adding companies, add them to
+  companies.toml; the next run appends their rows to the tab.
 - Runs never tailor resumes, apply to jobs, or contact anyone.
 - Profile files hold personal data. Do not copy them anywhere outside this repo.
 - Writing style for anything user facing: follow the profile's writing rules

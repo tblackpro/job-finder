@@ -57,6 +57,15 @@ exclude_terms = [
   "teacher", "tutor", "coach", "therapist", "medical director",
 ]
 
+# Pay proves seniority. A title with one of these terms but no seniority word
+# ("Product Manager", "Payments Product Manager"), or an excluded title listed
+# in unexclude ("Product Owner"), still passes when the posted base pay
+# midpoint is at least min_pay. With no posted pay it is dropped.
+[title.pay_override]
+min_pay = 170000
+terms = ["product", "portfolio management"]
+unexclude = ["product owner"]
+
 [search]
 # Used by sources that need search text (Workday, SmartRecruiters). Keep this
 # list short: each term is a separate request per company, and title filters

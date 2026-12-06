@@ -6,18 +6,29 @@
   python -m jobfinder record                       merge evaluations into data/roles.csv
   python -m jobfinder run [--lookback-hours N]     fetch, then evaluate (API mode) and record
   python -m jobfinder status                       show settings and tracker counts
+  python -m jobfinder companies check REVISION     SKIP or READ the Companies tab this run
+  python -m jobfinder companies pull               read out/companies_cells.json (the Sheet's Companies tab)
+  python -m jobfinder companies revision --before N --after M --updates K   end of run Sheet revision
+  python -m jobfinder companies preview            what the Sheet changes about who is searched
+  python -m jobfinder companies writeback          plan Sheet edits -> out/companies_writeback.json
+  python -m jobfinder companies written            mark those edits applied
+  python -m jobfinder companies discover [--web]   look up feeds for new Sheet rows
+  python -m jobfinder companies find NAME [LINK]   look up one company's job feed
 """
 from __future__ import annotations
 
 import argparse
 import json
 import sys
+from pathlib import Path
 
+from .companies import plan_writeback, record_failures
 from .config import OUT, load_profile, load_settings
 from .evaluate import evaluate_api, posting_text, validate, write_context
 from .pipeline import fetch
 from .sheet import write_sheet_rows
 from .store import append_run, read_roles, read_runs, update_source_state, upsert_roles
+from .workday_cache import refresh_status
 
 
 def _work_setup(c: dict) -> str:
@@ -86,6 +97,10 @@ def cmd_record(args) -> int:
         # Only now do searched companies' windows move forward; a run that dies
         # before recording leaves them where they were.
         update_source_state(run.get("source_ok") or {})
+        try:
+            record_failures(run.get("source_ok") or {}, run.get("failed_companies") or {})
+        except Exception as e:
+            print(f"Failure counts not updated: {e!r}")
     run_row = {
         "Run At": run["run_at"], "Run Slot": run["run_slot"], "Result": result,
         "Mode": load_settings()["evaluator"]["mode"], "Lookback Since": run["since"],
@@ -98,12 +113,59 @@ def cmd_record(args) -> int:
                 f"{a['company']} {a['title']}" for a in run.get("already_worked") or []))
             if run.get("already_worked") else "",
         ] if x),
+        "Workday Refresh": refresh_status(),
     }
     append_run(run_row)
     write_sheet_rows(added, run_row)
+    try:                                   # the Companies tab is secondary; never fail a record over it
+        plan_writeback(load_profile().toml_companies)
+    except Exception as e:
+        print(f"Companies tab writeback not planned: {e!r}")
     print(f"Run {result}. Recorded {len(rows)} evaluated roles ({len(added)} new) to data/roles.csv. "
           f"Sheet rows ready in out/sheet_rows.json")
     return 0
+
+
+def cmd_companies(args, profile) -> int:
+    from . import companies as C
+    toml = profile.toml_companies
+    if args.action == "pull":
+        path = Path(args.file) if args.file else C.CELLS
+        if not path.exists():
+            print(f"No {path}. Save the Companies tab readCells result there first.")
+            return 1
+        extra = json.loads(C.CELLS_EXTRA.read_text(encoding="utf-8")) if C.CELLS_EXTRA.exists() else None
+        rc = C.pull(toml, json.loads(path.read_text(encoding="utf-8")), extra=extra)
+        if rc == 0:                        # a later run must not reuse these row numbers
+            for f in (C.CELLS_EXTRA, C.NEED):
+                f.unlink(missing_ok=True)
+        return rc
+    if args.action == "check":
+        if args.name is None or not args.name.isdigit():
+            print("Usage: python -m jobfinder companies check <revision from readSheets>")
+            return 1
+        return C.check_revision(int(args.name))
+    if args.action == "revision":
+        if None in (args.before, args.after, args.updates):
+            print("Usage: python -m jobfinder companies revision --before N --after M --updates K")
+            return 1
+        return C.record_revision(args.before, args.after, args.updates)
+    if args.action == "writeback":
+        return 0 if C.plan_writeback(toml) is not None else 1
+    if args.action == "written":
+        return C.mark_written()
+    if args.action == "preview":
+        return C.preview(toml)
+    if args.action == "discover":
+        return C.discover_pending(toml, web=args.web)
+    if args.action == "find":
+        if not args.name:
+            print('Usage: python -m jobfinder companies find "<company name>" [careers link or board]')
+            return 1
+        from .discover import discover
+        print(json.dumps(discover(args.name, None, args.url, web=True), indent=1))
+        return 0
+    return 1
 
 
 def main(argv=None) -> int:
@@ -122,6 +184,15 @@ def main(argv=None) -> int:
     rp = sub.add_parser("record")
     rp.add_argument("--note", default="")
     sub.add_parser("status")
+    cp = sub.add_parser("companies", help="the Sheet's Companies tab (see jobfinder/companies.py)")
+    cp.add_argument("action", choices=["check", "pull", "writeback", "written", "revision", "preview", "discover", "find"])
+    cp.add_argument("name", nargs="?", help="find: company name")
+    cp.add_argument("url", nargs="?", help="find: careers page link or board")
+    cp.add_argument("--file", default=None, help="pull: saved readCells result (default out/companies_cells.json)")
+    cp.add_argument("--web", action="store_true", help="discover: also scan careers pages (home PC)")
+    cp.add_argument("--before", type=int, help="revision: readSheets revision before the run's writes")
+    cp.add_argument("--after", type=int, help="revision: revision the run's last update returned")
+    cp.add_argument("--updates", type=int, help="revision: how many applyEdits the run sent")
     args = ap.parse_args(argv)
 
     settings = load_settings()
@@ -178,6 +249,8 @@ def main(argv=None) -> int:
         return 0
     if args.cmd == "record":
         return cmd_record(args)
+    if args.cmd == "companies":
+        return cmd_companies(args, profile)
     if args.cmd == "status":
         roles, runs = read_roles(), read_runs()
         print(f"Profile: {profile.name}   Evaluator mode: {mode}")

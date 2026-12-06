@@ -45,15 +45,35 @@ def _has_term(text: str, terms: list[str]) -> bool:
 
 
 def title_ok(p: Posting, f: dict) -> tuple[bool, str]:
+    """(True, "") for a title that passes. (True, "needs_pay") for one that passes
+    only if its pay proves it senior (see pay_ok): a product title without a
+    seniority word, or one excluded only by a term listed in pay_override.unexclude.
+    Pay is usually known only after the detail call, so the check comes later."""
     t = normalize(p.title)
     tf = f["title"]
-    if _has_term(t, tf["exclude_terms"]):
-        return False, "title excluded"
+    po = tf.get("pay_override") or {}
+    can_override = bool(po.get("min_pay")) and _has_term(t, po.get("terms", []))
+    excluded = [x for x in tf["exclude_terms"] if _has_term(t, [x])]
+    held = False
+    if excluded:
+        if not (can_override and all(x in po.get("unexclude", []) for x in excluded)):
+            return False, "title excluded"
+        held = True
     if not _has_term(t, tf["function_terms"]):
         return False, "off function"
-    if not _has_term(t, tf["seniority_terms"]):
+    if held or not _has_term(t, tf["seniority_terms"]):
+        if can_override:
+            return True, "needs_pay"
         return False, "below seniority"
     return True, ""
+
+
+def pay_ok(p: Posting, f: dict) -> bool:
+    """A held title (title_ok "needs_pay") passes when the posted base pay midpoint
+    reaches title.pay_override.min_pay. No posted pay means no proof: it fails."""
+    floor = (f["title"].get("pay_override") or {}).get("min_pay")
+    pays = [x for x in (p.salary_min, p.salary_max) if x]
+    return bool(floor and pays and sum(pays) / len(pays) >= floor)
 
 
 _US = re.compile(r"\b(united states|usa|us|u s|remote us|us remote|nationwide)\b")

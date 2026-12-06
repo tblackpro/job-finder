@@ -17,8 +17,9 @@ job boards through a browser and kept breaking: sign in walls, rate limits,
 and runs that failed whenever the computer went to sleep.
 
 ## What it does
-1. **Finds roles** from 200+ companies' own job systems (Greenhouse, Ashby,
-   Lever, Workable, iCIMS and Workday), three times a day, in the cloud.
+1. **Finds roles** from companies' own job systems (Greenhouse, Ashby, Lever,
+   SmartRecruiters, Workable, iCIMS, Workday, Rippling, Radancy and Avature),
+   three times a day, in the cloud.
 2. **Screens them in code** for the clear cut rules: title and level, posting
    date, remote or commutable location, pay floor, roles already applied to,
    and job aggregators.
@@ -27,6 +28,10 @@ and runs that failed whenever the computer went to sleep.
    gaps sorted into three kinds, and a recommendation with a salary ask.
 4. **Tracks everything** in a spreadsheet the job seeker owns (Status and
    notes are never overwritten) and a dashboard that reads it live.
+5. **Takes its company list from that spreadsheet.** Check or uncheck a
+   company to search it or pause it, type a new name to have its job system
+   looked up, and star favorites. A company that fails 5 searches in a row is
+   paused and marked, so a broken feed never fails silently.
 
 ## Product decisions
 | Decision | Why |
@@ -38,6 +43,8 @@ and runs that failed whenever the computer went to sleep.
 | Two evaluator modes behind one switch | `plan` scores inside a Claude session on an existing subscription at no extra cost. `api` calls the Claude API for fully unattended runs. Same prompt either way. |
 | Everything personal lives in one profile folder | The engine is reusable. A new job seeker copies `profiles/_template/` and edits text files. |
 | Judge pay at the midpoint, and treat individual contributor roles as a step down for a people leader | These two rules came from comparing early scores with my own hand evaluations. A range whose top clears the floor can still offer well under target. |
+| Pay can prove seniority | A "Product Manager" title with no seniority word is often a senior role at a bigger company. A posted pay midpoint above the profile's floor lets it through; no posted pay means no proof. |
+| The spreadsheet decides who is searched | The job seeker manages the list where they already work, without editing config files. Runs skip reading it when nobody has edited it, so the list costs nothing on most runs. |
 | Only confirmed experience counts | The evaluator never invents experience, metrics or frameworks; anything unconfirmed is listed as a gap to close. |
 
 ## What did not work, and what replaced it
@@ -54,6 +61,14 @@ and runs that failed whenever the computer went to sleep.
   rate limited silently lost postings. Each company now keeps its own window,
   and a company's first search looks back 30 days, narrowed automatically if
   it would flood the run.
+
+## Screenshots
+The dashboard with sample results for the fictional example profile. The
+companies, roles and scores are made up for illustration.
+
+![Dashboard: roles found, scored and sorted](docs/screenshots/dashboard.png)
+
+![Dashboard: run history and source health](docs/screenshots/runs.png)
 
 ## How it works
 ```
@@ -79,6 +94,13 @@ API mode needs `pip install -r requirements-api.txt` and an Anthropic API key.
 To make it your own, copy `profiles/_template/` to `profiles/<you>/`, fill in
 the files, list your companies, and set `active_profile` in
 `config/settings.toml`.
+
+For the cloud tracker, make a Claude Sheet with tabs Roles, Run Log and
+Companies, put its id in `[tracker]`, and give Companies the headers Company,
+Searched, ATS, Board or Host, Curated Filter, Last Searched, Notes, Readable,
+Run Note and Favorite with one company in row 2. The next run adds the rest
+of `companies.toml`. Without a Sheet, `data/roles.csv` is the tracker and
+`companies.toml` alone decides who is searched.
 
 ## Layout
 - `jobfinder/`: fetchers, filters, dedup, windows, the Workday cache, recording

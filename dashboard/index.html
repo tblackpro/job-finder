@@ -163,6 +163,8 @@
           <dd data-draw="schedule" data-source="settings" data-field="Value" data-where="Setting=Schedule">—</dd>
           <dt>Last run</dt>
           <dd><span data-draw="lastRun" data-source="runs" data-field="Run At" data-row="0">—</span> <span data-draw="lastResult" data-source="runs" data-field="Result" data-row="0">—</span></dd>
+          <dt>Workday refresh</dt>
+          <dd data-draw="workday" data-source="runs" data-field="Workday Refresh" data-row="0">—</dd>
         </dl>
         <p class="jd-foot">Plan mode scores postings in a Claude session on your subscription at no extra cost. API mode scores through the Claude API and is billed per posting. Switch it in config/settings.toml in the repository.</p>
       </div>
@@ -182,6 +184,7 @@
             <th data-field="New" class="jd-num">New</th>
             <th data-field="Added" class="jd-num">Added</th>
             <th data-field="Failed Sources">Missed sources</th>
+            <th data-field="Workday Refresh">Workday refresh</th>
           </tr>
         </thead>
         <tbody data-draw="runsBody"></tbody>
@@ -389,10 +392,20 @@
     el.classList.toggle('jd-fail', v === 'Failed');
   });
 
+  // The home PC's Workday refresh, as the latest search saw it (laptop file time,
+  // companies read, any that failed, and its age when it was over 12 hours old)
+  const jdWorkdayIssue = (v) => /rate limited|error|old|never/.test(jdText(v));
+  dash.draw('workday', (el) => {
+    const d = dash.data('runs');
+    const v = d.status === 'ok' && d.data.length ? jdText(d.data[0]['Workday Refresh']) : '';
+    el.textContent = v || '—';
+    el.classList.toggle('jd-fail', jdWorkdayIssue(v));
+  });
+
   dash.draw('runsBody', (tbody) => {
     const d = dash.data('runs');
     tbody.replaceChildren();
-    const msg = (t) => { const tr = tbody.insertRow(); const td = tr.insertCell(); td.colSpan = 6; td.className = 'jd-empty'; td.textContent = t; };
+    const msg = (t) => { const tr = tbody.insertRow(); const td = tr.insertCell(); td.colSpan = 7; td.className = 'jd-empty'; td.textContent = t; };
     if (d.status === 'loading') { msg('Loading run history.'); return; }
     if (d.status !== 'ok') { msg('The Run Log tab could not be read.'); return; }
     if (!d.data.length) { msg('No runs recorded yet.'); return; }
@@ -403,6 +416,8 @@
       const res = tr.insertCell(); res.textContent = jdText(r['Result']); if (jdText(r['Result']) === 'Failed') res.className = 'jd-fail';
       for (const k of ['Fetched', 'New', 'Added']) { const td = tr.insertCell(); td.className = 'jd-num'; td.textContent = jdFmt(r[k]); }
       tr.insertCell().textContent = jdText(r['Failed Sources']) || 'None';
+      const wd = tr.insertCell(); wd.textContent = jdText(r['Workday Refresh']) || '—';
+      if (jdWorkdayIssue(r['Workday Refresh'])) wd.className = 'jd-fail';
     }
   });
 </script>
