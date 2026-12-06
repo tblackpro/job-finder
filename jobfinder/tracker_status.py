@@ -1,8 +1,12 @@
 """Status from the tracker Sheet's Roles tab.
 
-Each run's Claude session reads two columns of the Roles tab, Status (A) and
-Dedup Key (V), saves them to out/roles_status_cells.json and runs
-`python -m jobfinder statuses pull`. Company, title and when a role was found
+Each run's Claude session runs `python -m jobfinder statuses range`, which
+names the rows to read: the top of the Roles tab, as many rows as roles found
+in the last RECENT_DAYS days (new roles are inserted at the top). It reads
+Status (A) and Dedup Key (V) for those rows, saves them to
+out/roles_status_cells.json and runs `python -m jobfinder statuses pull`. So
+the read stays the same size however long the tracker grows. Older roles keep
+the status last read for them. Company, title and when a role was found
 come from data/roles.csv by its Dedup Key, so the read stays small.
 
   - The statuses are kept in data/sheet_status.json. A role marked Applying,
@@ -29,6 +33,8 @@ SNAPSHOT = DATA / "sheet_status.json"
 WRITEBACK = OUT / "status_writeback.json"
 
 IGNORE_AFTER_HOURS = 72
+RECENT_DAYS = 14
+RANGE = OUT / "status_range.json"
 WORKED = {"Applying", "Applied", "Interviewing", "Offer", "Rejected", "Passed"}
 # Roles tab columns this reads (letters as in the Sheet)
 COLS = {"A": "status", "V": "key"}
@@ -99,6 +105,29 @@ def found_at(r: dict) -> dt.datetime | None:
     return dt.datetime(d.year, d.month, d.day, hh, mm, tzinfo=LOCAL_TZ)
 
 
+def recent_count(now: dt.datetime | None = None, days: int = RECENT_DAYS) -> int:
+    """Roles in data/roles.csv found in the last `days` days."""
+    from .pipeline import now_local
+    from .store import read_roles
+    now = now or now_local()
+    cutoff = now - dt.timedelta(days=days)
+    n = 0
+    for r in read_roles():
+        t = found_at({"found": r.get("Date Found", ""), "slot": r.get("Run Slot", "")})
+        if t is None or t >= cutoff:
+            n += 1
+    return n
+
+
+def plan_range(now: dt.datetime | None = None, log=print) -> int:
+    n = max(1, recent_count(now))
+    last = n + 1
+    ranges = [f"A2:A{last}", f"V2:V{last}"]
+    _save(RANGE, {"rows": n, "ranges": ranges})
+    log(f"Read Roles {ranges[0]} and {ranges[1]} ({n} roles found in the last {RECENT_DAYS} days)")
+    return 0
+
+
 def pull(raw, now: dt.datetime | None = None, log=print) -> int:
     from .pipeline import now_local
     now = now or now_local()
@@ -114,20 +143,22 @@ def pull(raw, now: dt.datetime | None = None, log=print) -> int:
         return 1
     snap = _load(SNAPSHOT, {})
     prev = snap.get("roles", {})
-    if prev and len(rows) < len(prev) / 2:
-        log(f"Roles tab read has {len(rows)} rows, the last had {len(prev)}; taken as a bad read")
+    expected = _load(RANGE, {}).get("rows")
+    if expected and len(rows) < expected / 2:
+        log(f"Roles tab read has {len(rows)} rows, {expected} were asked for; taken as a bad read")
         return 1
     ignore = []
     for n, r in sorted(rows.items()):
         t = found_at(r)
         if r.get("status") == "New" and t and now - t >= dt.timedelta(hours=IGNORE_AFTER_HOURS):
             ignore.append(n)
-    roles = {}
+    roles = dict(prev)                            # roles not read this time keep their last status
     for n, r in rows.items():
         status = "Ignored" if n in ignore else (r.get("status") or "New")
         roles[r["key"]] = {"status": status, "company": r.get("company", ""),
                            "title": r.get("title", ""), "found": r.get("found", "")}
-    changed = sorted(k for k, v in roles.items() if prev.get(k, {}).get("status") not in (None, v["status"]))
+    read_keys = {r["key"] for r in rows.values()}
+    changed = sorted(k for k in read_keys if prev.get(k, {}).get("status") not in (None, roles[k]["status"]))
     snap.update({"read_at": now.isoformat(timespec="seconds"), "roles": roles})
     _save(SNAPSHOT, snap)
 
@@ -144,9 +175,9 @@ def pull(raw, now: dt.datetime | None = None, log=print) -> int:
         WRITEBACK.unlink()
 
     counts: dict[str, int] = {}
-    for v in roles.values():
+    for v in (roles[k] for k in read_keys):
         counts[v["status"]] = counts.get(v["status"], 0) + 1
-    log(f"Roles tab: {len(roles)} roles; " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
+    log(f"Roles tab: read {len(read_keys)} recent roles ({len(roles)} known); " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
     if changed:
         log(f"  Status changed since the last read: {len(changed)}")
     if ignore:

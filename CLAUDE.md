@@ -21,9 +21,9 @@ them against a candidate profile. You (Claude) are the evaluator when
    in `data/companies_sheet.json`. Skip it too when `[tracker]` has no
    sheet_id: runs then search `companies.toml` as it is.
 0b. Read Status from the Roles tab (see `jobfinder/tracker_status.py`), every
-   run, with the readSheets from step 0. `readCells` on `Roles`
-   `A2:A<last row of filledRange>` (Status) and `V2:V<last row>` (Dedup Key).
-   Save both results, exactly as returned, as a JSON list to
+   run, with the readSheets from step 0. `python -m jobfinder statuses range`
+   names two ranges, the newest rows only (roles found in the last 14 days):
+   `readCells` on `Roles` for each. Save both results, exactly as returned, as a JSON list to
    `out/roles_status_cells.json`, then `python -m jobfinder statuses pull`.
    Roles marked Applying, Applied, Interviewing, Offer, Rejected or Passed join
    the application history. If pull wrote `out/status_writeback.json` (roles
@@ -45,16 +45,24 @@ them against a candidate profile. You (Claude) are the evaluator when
    finished by the next run. A LinkedIn role from a company already searched
    directly is skipped, so the employer's own posting is preferred.
 2. If there are no candidates, run `python -m jobfinder record --note "no new postings"` and go to step 6.
-3. `python -m jobfinder context` writes `out/evaluator_context.md`. Read it fully.
-   It contains the rubric, the output schema, and the candidate profile.
-4. Evaluate every candidate in `out/candidates.json` by that rubric. Write a JSON
-   array of evaluation objects (one per candidate, `dedup_key` copied exactly)
-   to `out/evaluations.json`. With more than 15 candidates, work in batches:
-   `python -m jobfinder batch 1` prints the first 15 postings (then `batch 2`,
-   and so on until the header says the last batch). Score each batch and add
-   its objects to `out/evaluations.json` before reading the next, so long
-   descriptions never pile up. A company's first search looks back up to 30
-   days, so a run after companies are added can have many candidates.
+3. `python -m jobfinder context` writes `out/evaluator_context.md` (the rubric,
+   the output schema and the candidate profile). Do not read it or the postings
+   yourself: each batch is scored by a helper in a fresh context, so this
+   session stays small however many candidates there are.
+4. `python -m jobfinder batch 0` prints how many batches of 15 there are. For
+   each batch K, start a helper with the Agent tool (general-purpose), up to 4
+   at a time, with this task, K filled in:
+   "In this repository, read out/evaluator_context.md fully: it is the rubric,
+   the output schema and the candidate profile, and its rules are strict. Run
+   `python -m jobfinder batch K` and score every posting it prints by that
+   rubric. Write a JSON array of evaluation objects, one per posting, with
+   dedup_key copied exactly, to out/evals/batch_K.json. Change no other file,
+   commit nothing. Reply with one line: how many you wrote."
+   Then `python -m jobfinder merge`. If it names missing batches or bad
+   objects, score those batches again the same way and merge again. When it
+   writes `out/evaluations.json`, go on. If the Agent tool is not available,
+   do the same yourself: read the context once, then score batch by batch,
+   writing each to `out/evals/batch_K.json`, and merge.
 5. `python -m jobfinder record`. It merges results into `data/roles.csv`,
    appends a row to `data/run_log.csv`, and writes `out/sheet_rows.json`.
 6. Commit `data/` with message `Run <date> <slot>: added N roles` and push.

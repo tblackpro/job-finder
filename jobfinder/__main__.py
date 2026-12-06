@@ -14,6 +14,8 @@
   python -m jobfinder companies written            mark those edits applied
   python -m jobfinder companies discover [--web]   look up feeds for new Sheet rows
   python -m jobfinder companies find NAME [LINK]   look up one company's job feed
+  python -m jobfinder merge                        out/evals/batch_*.json -> out/evaluations.json
+  python -m jobfinder statuses range               which Roles rows to read (the last 14 days)
   python -m jobfinder statuses pull                read out/roles_status_cells.json (the Roles tab's Status)
   python -m jobfinder statuses written --before B --after A   the Ignored edits landed
 """
@@ -170,6 +172,43 @@ def cmd_companies(args, profile) -> int:
     return 1
 
 
+def cmd_merge() -> int:
+    """Plan mode scores each batch in its own helper, which writes
+    out/evals/batch_<n>.json. Join them, check every candidate has exactly one
+    evaluation, and write out/evaluations.json for record."""
+    cands = json.loads((OUT / "candidates.json").read_text(encoding="utf-8"))["candidates"]
+    want = [c["dedup_key"] for c in cands]
+    got: dict[str, dict] = {}
+    bad = []
+    files = sorted((OUT / "evals").glob("batch_*.json"))
+    for f in files:
+        try:
+            items = json.loads(f.read_text(encoding="utf-8"))
+        except ValueError as e:
+            bad.append(f"{f.name}: not valid JSON ({e})")
+            continue
+        for ev in items if isinstance(items, list) else [items]:
+            k = ev.get("dedup_key")
+            if k not in want:
+                bad.append(f"{f.name}: unknown dedup_key {k!r}")
+            elif validate(ev):
+                bad.append(f"{f.name}: {k} is missing {', '.join(validate(ev))}")
+            else:
+                got[k] = ev
+    missing = [k for k in want if k not in got]
+    print(f"{len(files)} batch files, {len(got)} of {len(want)} candidates scored")
+    for b in bad:
+        print("  " + b)
+    if missing:
+        size = 15
+        batches = sorted({want.index(k) // size + 1 for k in missing})
+        print(f"  Missing {len(missing)}, in batch {', '.join(map(str, batches))}: score those again, then merge")
+        return 1
+    (OUT / "evaluations.json").write_text(json.dumps([got[k] for k in want], indent=2), encoding="utf-8")
+    print("Wrote out/evaluations.json")
+    return 0
+
+
 def main(argv=None) -> int:
     sys.stdout.reconfigure(line_buffering=True)    # progress shows up live in logs
     ap = argparse.ArgumentParser(prog="jobfinder")
@@ -180,9 +219,10 @@ def main(argv=None) -> int:
     sub.add_parser("context")
     sub.add_parser("workday", help="read Workday companies into data/workday_cache.json (run on a home PC)")
     bp = sub.add_parser("batch")
-    bp.add_argument("index", type=int, help="batch number, from 1")
+    bp.add_argument("index", type=int, help="batch number, from 1; 0 prints the count only")
     bp.add_argument("--size", type=int, default=15)
     sub.add_parser("evaluate")
+    sub.add_parser("merge", help="join the batch helpers' out/evals/batch_*.json into out/evaluations.json")
     rp = sub.add_parser("record")
     rp.add_argument("--note", default="")
     sub.add_parser("status")
@@ -196,7 +236,7 @@ def main(argv=None) -> int:
     cp.add_argument("--after", type=int, help="revision: revision the run's last update returned")
     cp.add_argument("--updates", type=int, help="revision: how many applyEdits the run sent")
     st = sub.add_parser("statuses", help="Status from the Sheet's Roles tab (see jobfinder/tracker_status.py)")
-    st.add_argument("action", choices=["pull", "written"])
+    st.add_argument("action", choices=["range", "pull", "written"])
     st.add_argument("--file", default=None, help="pull: saved readCells results (default out/roles_status_cells.json)")
     st.add_argument("--before", type=int, help="written: revision before the Ignored edits")
     st.add_argument("--after", type=int, help="written: revision those edits returned")
@@ -204,6 +244,8 @@ def main(argv=None) -> int:
 
     if args.cmd == "statuses":                   # before load_profile, which reads the snapshot
         from . import tracker_status as T
+        if args.action == "range":
+            return T.plan_range()
         if args.action == "pull":
             path = Path(args.file) if args.file else T.CELLS
             if not path.exists():
@@ -217,6 +259,8 @@ def main(argv=None) -> int:
     mode = settings["evaluator"]["mode"]
 
     if args.cmd in ("fetch", "run"):
+        import shutil
+        shutil.rmtree(OUT / "evals", ignore_errors=True)   # last run's batch scores
         run = fetch(profile, args.lookback_hours)
         if args.cmd == "fetch":
             return 0
@@ -249,12 +293,17 @@ def main(argv=None) -> int:
         cands = json.loads((OUT / "candidates.json").read_text(encoding="utf-8"))["candidates"]
         size = max(1, args.size)
         total = (len(cands) + size - 1) // size
+        if args.index == 0:                       # count only: the main run never reads postings
+            print(f"{len(cands)} candidates in {total} batches of {size}")
+            return 0
         part = cands[(args.index - 1) * size: args.index * size]
         print(f"Batch {args.index} of {total} ({len(part)} postings, {len(cands)} in all)\n")
         for c in part:
             print(posting_text(c))
             print("\n" + "=" * 70 + "\n")
         return 0
+    if args.cmd == "merge":
+        return cmd_merge()
     if args.cmd == "evaluate":
         if mode != "api":
             print("Evaluator mode is 'plan'. A Claude session evaluates; see CLAUDE.md.")
