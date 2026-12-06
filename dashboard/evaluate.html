@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Evaluate a Posting</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: clinical and quick, a scoring sheet you trust at a glance
+   IDEA: a timetable board, one posting in, one verdict out
+   PICTURE: the verdict and three huge score numerals hanging in a left column
+   COLOUR and TYPE: white, black, signal red, one grey; Archivo wide for numerals and titles
+   LAYOUT: strict left edge, thick top rule, form then result then recent list */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f2f2f2);--grey:light-dark(#6b6b6b,#a3a3a3);--line:light-dark(#d9d9d9,#2e2e2e);--red:#e4002b;--soft:light-dark(#f4f4f4,#181818);--ok:light-dark(#111,#f2f2f2)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px);max-width:1240px;margin:0 auto}
+header.band{border-top:10px solid var(--ink);padding-bottom:8px}
+h1{font-stretch:112%;font-weight:800;font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0 0 8px;text-wrap:balance}
+h2{font-stretch:112%;font-weight:800;font-size:22px;margin:0 0 12px}
+.sub{color:var(--grey);margin:0;max-width:70ch}
+.sub a{color:inherit}
+form{display:grid;gap:14px}
+.row3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+label{display:grid;gap:4px;font-size:13px;color:var(--grey)}
+input,textarea{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:2px solid var(--line);padding:10px 12px;border-radius:0;width:100%}
+textarea{min-height:220px;resize:vertical}
+input:focus,textarea:focus,button:focus-visible{outline:3px solid var(--red);outline-offset:1px;border-color:var(--ink)}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+button{font:inherit;font-weight:700;min-height:44px;padding:0 18px;border:2px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer;border-radius:0}
+button.ghost{background:transparent;color:var(--ink)}
+button:disabled{opacity:.45;cursor:default}
+.note{font-size:13px;color:var(--grey)}
+.err{color:var(--red);font-weight:600}
+#result{border-top:4px solid var(--ink)}
+.verdict{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:start}
+.nums{display:grid;gap:4px}
+.num{display:grid;grid-template-columns:5.5em minmax(0,1fr);align-items:baseline;border-bottom:1px solid var(--line);padding:4px 0}
+.num b{font-stretch:125%;font-weight:800;font-size:clamp(44px,7vw,72px);line-height:1;font-variant-numeric:tabular-nums}
+.num span{font-size:13px;color:var(--grey)}
+.rec{font-stretch:112%;font-weight:800;font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 4px}
+.rec.skip{color:var(--red)}
+.who{color:var(--grey);margin:0 0 14px}
+.filters{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin:14px 0}
+.f{border:2px solid var(--line);padding:8px 10px}
+.f .k{font-weight:700;display:flex;justify-content:space-between;gap:8px}
+.f .s{font-size:13px;font-weight:800}
+.f.fail{border-color:var(--red)}.f.fail .s{color:var(--red)}
+.f.warn .s{color:var(--grey)}
+.f p{margin:4px 0 0;font-size:14px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px;margin-top:18px}
+.cols h3{font-size:15px;margin:0 0 6px;border-top:2px solid var(--ink);padding-top:6px}
+ul{margin:0;padding-left:1.1em}li{margin:2px 0}
+.empty{color:var(--grey);font-size:14px}
+#recent table{width:100%;border-collapse:collapse}
+#recent th,#recent td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+#recent th{font-size:13px;color:var(--grey);font-weight:600}
+#recent td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+#recent tr.pick{cursor:pointer}#recent tr.pick:hover{background:var(--soft)}
+.hidden{display:none}
+.ctx{background:var(--soft);padding:12px 14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+@media(max-width:700px){.row3{grid-template-columns:minmax(0,1fr)}.verdict{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:no-preference){#result:not(.hidden){animation:in .25s ease-out}@keyframes in{from{opacity:0;transform:translateY(6px)}}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band">
+  <h1>Evaluate a posting</h1>
+  <p class="sub">Paste a job posting and get the same scores and recommendation the scheduled runs give. Each evaluation is one fresh request with the rubric, your profile and this posting, so the cost stays the same however many you run. <a href="YOUR_DASHBOARD_URL">Back to the dashboard</a></p>
+</header>
+
+<main>
+<section class="band" style="padding-top:12px">
+  <div class="ctx" id="ctxBar">
+    <span id="ctxState" class="note">Loading the rubric and profile…</span>
+    <label class="note" style="display:flex;gap:8px;align-items:center">Replace with a new evaluator_context.md
+      <input type="file" id="ctxFile" accept=".md,.txt,text/markdown,text/plain" style="width:auto;border:0;padding:0">
+    </label>
+  </div>
+  <form id="form" style="margin-top:18px">
+    <div class="row3">
+      <label>Company<input id="company" autocomplete="off"></label>
+      <label>Title<input id="title" autocomplete="off"></label>
+      <label>Posting link<input id="url" type="url" inputmode="url" autocomplete="off" placeholder="https://"></label>
+    </div>
+    <label>Posting text<textarea id="posting" placeholder="Paste the full posting, including pay, location and requirements."></textarea></label>
+    <div class="bar">
+      <button id="go" type="submit" disabled>Evaluate</button>
+      <button id="clear" type="button" class="ghost">Clear</button>
+      <span id="status" class="note" aria-live="polite"></span>
+    </div>
+  </form>
+</section>
+
+<section id="result" class="band hidden" aria-live="polite">
+  <div class="verdict">
+    <div class="nums" id="nums"></div>
+    <div>
+      <p class="rec" id="rec"></p>
+      <p class="who" id="who"></p>
+      <p id="fit"></p>
+      <div class="filters" id="filters"></div>
+      <p id="salary"></p>
+      <div class="bar"><button id="copy" type="button" class="ghost">Copy summary</button><span id="copied" class="note"></span></div>
+    </div>
+  </div>
+  <div class="cols" id="cols"></div>
+</section>
+
+<section id="recent" class="band">
+  <h2>Recent evaluations</h2>
+  <div id="recentBody"><p class="empty">None yet.</p></div>
+</section>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const REC = {apply:'Apply', apply_with_conditions:'Apply with conditions', referral_only:'Referral only', skip:'Skip'};
+const FILTERS = ['location','salary','seniority','travel','hours','function'];
+const REQUIRED = ['scores','filters','maps','gaps','culture','recommendation','salary_ask','conditions','flags','fit_summary','gap_note'];
+let db = null, sample = null, context = '', ctxVersion = null, current = null, busy = false, recent = [];
+
+const state = (t, bad) => { const s = $('status'); s.textContent = t; s.className = bad ? 'err' : 'note'; };
+const ready = () => { $('go').disabled = busy || !sample || !context; };
+const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
+
+function showCtx(meta) {
+  const el = $('ctxState');
+  if (!context) { el.textContent = 'No rubric and profile saved yet. Add out/evaluator_context.md (python -m jobfinder context makes it).'; el.className = 'err'; return; }
+  el.className = 'note';
+  el.textContent = 'Rubric and profile loaded' + (meta && meta.updatedAt ? ', updated ' + String(meta.updatedAt).slice(0,10) : '') + ' (' + Math.round(context.length/1000) + 'k characters).';
+}
+
+function render(ev, meta) {
+  current = {ev, meta};
+  const s = ev.scores || {};
+  $('nums').innerHTML = [['overall','Overall'],['cold','Cold apply'],['warm','With referral']]
+    .map(([k,l]) => `<div class="num"><b>${esc(s[k] ?? '–')}</b><span>${l}</span></div>`).join('');
+  const rec = $('rec'); rec.textContent = REC[ev.recommendation] || ev.recommendation || 'No recommendation';
+  rec.className = 'rec' + (ev.recommendation === 'skip' ? ' skip' : '');
+  $('who').textContent = [meta.title || ev.title, meta.company || ev.company].filter(Boolean).join(' at ') + (meta.at ? ' · ' + meta.at : '');
+  $('fit').textContent = ev.fit_summary || '';
+  const f = ev.filters || {};
+  $('filters').innerHTML = FILTERS.map(k => { const v = f[k] || {}; const st = v.status || 'warn';
+    return `<div class="f ${esc(st)}"><div class="k">${k[0].toUpperCase()+k.slice(1)}<span class="s">${esc(st)}</span></div><p>${esc(v.note)}</p></div>`; }).join('');
+  $('salary').textContent = ev.salary_ask ? 'Salary ask: ' + ev.salary_ask : '';
+  const list = a => (a && a.length) ? '<ul>' + a.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>' : '<p class="empty">None</p>';
+  const g = ev.gaps || {};
+  $('cols').innerHTML = [
+    ['Where you map directly', list(ev.maps)],
+    ['Bridgeable gaps', list(g.bridgeable)],
+    ['Provable gaps', list(g.provable)],
+    ['Structural gaps', list(g.structural)],
+    ['Conditions', list(ev.conditions)],
+    ['Flags', list(ev.flags)],
+    ['Culture', `<p>${esc(ev.culture)}</p>`],
+    ['Gap note', `<p>${esc(ev.gap_note)}</p>`],
+  ].map(([h,b]) => `<div><h3>${h}</h3>${b}</div>`).join('');
+  $('result').classList.remove('hidden');
+  $('copied').textContent = '';
+}
+
+function summary() {
+  if (!current) return '';
+  const {ev, meta} = current, s = ev.scores || {};
+  const lines = [
+    [meta.title || ev.title, meta.company || ev.company].filter(Boolean).join(' at '),
+    meta.url || '',
+    'Recommendation: ' + (REC[ev.recommendation] || ev.recommendation),
+    `Scores: overall ${s.overall}, cold ${s.cold}, warm ${s.warm}`,
+    ev.fit_summary || '',
+    ev.salary_ask ? 'Salary ask: ' + ev.salary_ask : '',
+    ...FILTERS.map(k => `${k}: ${(ev.filters?.[k]?.status) || ''} ${(ev.filters?.[k]?.note) || ''}`.trim()),
+    (ev.conditions || []).length ? 'Conditions: ' + ev.conditions.join('; ') : '',
+    ev.gap_note || '',
+  ];
+  return lines.filter(Boolean).join('\n');
+}
+
+function renderRecent() {
+  if (!recent.length) { $('recentBody').innerHTML = '<p class="empty">None yet.</p>'; return; }
+  $('recentBody').innerHTML = '<div class="scroll"><table class="stack"><thead><tr><th>Date</th><th>Role</th><th>Recommendation</th><th>Overall</th><th>Cold</th></tr></thead><tbody>' +
+    recent.map((r, i) => `<tr class="pick" data-i="${i}" tabindex="0"><td>${esc(r.meta.at)}</td><td>${esc([r.meta.title || r.ev.title, r.meta.company || r.ev.company].filter(Boolean).join(' at '))}</td><td>${esc(REC[r.ev.recommendation] || r.ev.recommendation)}</td><td class="n">${esc(r.ev.scores?.overall)}</td><td class="n">${esc(r.ev.scores?.cold)}</td></tr>`).join('') +
+    '</tbody></table></div>';
+}
+
+function parseEval(text) {
+  const a = text.indexOf('{'), b = text.lastIndexOf('}');
+  if (a < 0 || b <= a) throw new Error('The answer had no JSON object.');
+  const ev = JSON.parse(text.slice(a, b + 1));
+  const missing = REQUIRED.filter(k => !(k in ev));
+  if (missing.length) throw new Error('The answer is missing ' + missing.join(', ') + '.');
+  return ev;
+}
+
+async function evaluate(e) {
+  e.preventDefault();
+  const posting = $('posting').value.trim();
+  if (!posting) { state('Paste the posting text first.', true); $('posting').focus(); return; }
+  if (posting.length < 200) { state('That looks short for a full posting. Paste all of it for a fair score.', true); }
+  const meta = {company: $('company').value.trim(), title: $('title').value.trim(), url: $('url').value.trim(), at: today()};
+  const prompt = [
+    'You are scoring one job posting for the candidate described below. The rubric, its ground rules and the output schema are in the context, and they are strict.',
+    'Use only experience the profile confirms; overrides.md wins on conflicts. Never invent experience, metrics, tools, certifications or compliance frameworks.',
+    'Follow the profile\'s writing rules in every text field.',
+    '<context>\n' + context + '\n</context>',
+    '<posting>\nCompany: ' + (meta.company || 'unknown') + '\nTitle: ' + (meta.title || 'unknown') + '\nLink: ' + (meta.url || 'none') + '\n\n' + posting + '\n</posting>',
+    'Reply with only one JSON object that matches the output schema in the context, with dedup_key set to "manual". No other text.',
+  ].join('\n\n');
+  busy = true; ready(); state('Scoring… this takes about a minute.');
+  try {
+    const res = await sample(prompt, {modelTier: 'complex', onText: ({text}) => { if (text) state('Scoring… ' + text.length + ' characters so far.'); }});
+    const ev = parseEval(res.text || '');
+    render(ev, meta);
+    state('Done.');
+    recent.unshift({ev, meta}); recent = recent.slice(0, 25); renderRecent();
+    if (db) {
+      try { await db.collection('private/evals/items').add({ev, meta, savedAt: new Date().toISOString(), posting: posting.slice(0, 60000)}); }
+      catch (err) { state('Done, but it could not be saved to recent evaluations.', true); }
+    }
+  } catch (err) {
+    if (err && err.code === 'not_granted') { state('This page was not allowed to ask Claude. Allow it and try again.', true); }
+    else if (err && err.code === 'rate_limited') { state('Too many requests right now. Wait a minute and try again.', true); }
+    else { state((err && err.message) || 'Scoring failed.', true); }
+  } finally { busy = false; ready(); }
+}
+
+async function loadContext() {
+  const timer = setTimeout(() => { if (!context) $('ctxState').textContent = 'Still waiting for the saved rubric and profile…'; }, 10000);
+  try {
+    const snap = await db.doc('private/context').get();
+    clearTimeout(timer);
+    if (snap.exists) { const d = snap.data(); context = String(d.text || ''); showCtx(d); } else showCtx(null);
+  } catch (err) { clearTimeout(timer); $('ctxState').textContent = 'Could not read the saved rubric and profile.'; $('ctxState').className = 'err'; }
+  ready();
+}
+
+async function loadRecent() {
+  try {
+    const q = await db.collection('private/evals/items').orderBy('savedAt', 'desc').limit(25).get();
+    recent = q.docs.map(d => d.data()).filter(d => d && d.ev && d.meta);
+    renderRecent();
+  } catch (err) { /* recent list is a convenience */ }
+}
+
+$('ctxFile').addEventListener('change', async ev => {
+  const file = ev.target.files && ev.target.files[0]; if (!file) return;
+  const text = await file.text();
+  if (!/rubric/i.test(text) || text.length < 2000) { $('ctxState').textContent = 'That file does not look like evaluator_context.md.'; $('ctxState').className = 'err'; return; }
+  if (!db) { $('ctxState').textContent = 'Saving needs you signed in.'; $('ctxState').className = 'err'; return; }
+  try {
+    const data = {text, name: file.name, updatedAt: new Date().toISOString()};
+    await db.doc('private/context').set(data);
+    context = text; showCtx(data); ready();
+  } catch (err) { $('ctxState').textContent = 'Could not save it. Only the page owner can.'; $('ctxState').className = 'err'; }
+  ev.target.value = '';
+});
+
+$('form').addEventListener('submit', evaluate);
+$('clear').addEventListener('click', () => { for (const id of ['company','title','url','posting']) $(id).value = ''; state(''); $('posting').focus(); });
+$('copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(summary()); $('copied').textContent = 'Copied.'; }
+  catch (err) { $('copied').textContent = 'Copy was blocked by the browser.'; }
+});
+$('recentBody').addEventListener('click', e => { const tr = e.target.closest('tr.pick'); if (tr) { const r = recent[+tr.dataset.i]; render(r.ev, r.meta); $('result').scrollIntoView({behavior:'smooth'}); } });
+$('recentBody').addEventListener('keydown', e => { if (e.key === 'Enter') { const tr = e.target.closest('tr.pick'); if (tr) tr.click(); } });
+
+(async () => {
+  try { sample = await claude.use('sample'); } catch (err) { sample = null; }
+  if (!sample) state('Asking Claude is not available in this view.', true);
+  try { db = await claude.use('db'); } catch (err) { db = null; }
+  if (db) { loadContext(); loadRecent(); }
+  else { $('ctxState').textContent = 'Sign in to load the saved rubric and profile.'; $('ctxState').className = 'err'; }
+  ready();
+})();
+}
+</script>
+</body>
+</html>

@@ -8,6 +8,10 @@
   .jd-tracker-link { display: inline-flex; align-items: center; gap: 6px; padding: var(--cds-pad-xs) var(--cds-pad-md); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-panel); color: var(--color-fg); text-decoration: none; font-size: var(--cds-font-size-body); font-weight: var(--cds-font-weight-medium); white-space: nowrap; }
   .jd-tracker-link:hover { border-color: var(--color-fg-muted); }
   .jd-tracker-link:focus-visible { outline: 2px solid var(--color-fg-muted); outline-offset: 2px; }
+  .jd-links { display: flex; flex-wrap: wrap; gap: var(--cds-gap-sm); }
+  .jd-co-btn { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: var(--color-border-line); text-underline-offset: 3px; }
+  .jd-co-btn:hover { text-decoration-color: currentColor; }
+  .jd-co-btn:focus-visible { outline: 2px solid var(--color-fg-muted); outline-offset: 2px; }
   .jd-lede { margin: 0; color: var(--color-fg-muted); max-width: 70ch; }
   .jd-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--cds-gap-md); }
   .jd-tile { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); display: grid; gap: var(--cds-gap-xs); min-width: 0; }
@@ -71,7 +75,10 @@
   <header class="jd-head" id="overview">
     <div class="jd-titlebar">
       <h1 class="jd-title">Job Search Dashboard</h1>
-      <a class="jd-tracker-link" href="YOUR_TRACKER_URL" target="_blank" rel="noopener">Open tracker <span aria-hidden="true">&#8599;</span></a>
+      <div class="jd-links">
+        <a class="jd-tracker-link" href="YOUR_EVALUATOR_URL" target="_blank" rel="noopener">Evaluate a posting <span aria-hidden="true">&#8599;</span></a>
+        <a class="jd-tracker-link" href="YOUR_TRACKER_URL" target="_blank" rel="noopener">Open tracker <span aria-hidden="true">&#8599;</span></a>
+      </div>
     </div>
     <p class="jd-lede" data-draw="lede">—</p>
   </header>
@@ -128,6 +135,7 @@
           <option value="Ignored">Ignored</option>
         </select>
       </label>
+      <span class="jd-sub" id="jd-co-filter" hidden>Only <strong id="jd-co-filter-name"></strong> <button type="button" class="jd-co-btn" id="jd-co-clear">Show all companies</button></span>
     </div>
     <div class="jd-scroll">
       <table class="jd-table jd-grid-table" data-source="roles" data-row-key="Dedup Key">
@@ -180,7 +188,7 @@
 
   <section class="jd-section" id="companies">
     <h2>Companies</h2>
-    <p class="jd-sub">Who each search covers, from the Companies tab of the <a href="YOUR_TRACKER_URL" target="_blank" rel="noopener">tracker</a>, favorites first. Add, uncheck or star companies there.</p>
+    <p class="jd-sub">Who each search covers, from the Companies tab of the <a href="YOUR_TRACKER_URL" target="_blank" rel="noopener">tracker</a>, favorites first. Add, uncheck or star companies there. Click a company to see its roles.</p>
     <div class="jd-controls">
       <label for="jd-co-show">Show
         <select class="dash-select" id="jd-co-show">
@@ -194,6 +202,7 @@
         <input class="jd-input" id="jd-co-find" type="search" placeholder="Company name" autocomplete="off">
       </label>
       <span class="jd-sub" id="jd-co-count"></span>
+      <a class="jd-tracker-link" href="YOUR_TRACKER_URL" target="_blank" rel="noopener">Add a company <span aria-hidden="true">&#8599;</span></a>
     </div>
     <div class="jd-scroll jd-scroll-tall">
       <table class="jd-table" data-source="companies" data-row-key="Company">
@@ -269,7 +278,15 @@
     })),
   });
 
-  window.jdFilter = { rec: '', status: '' };
+  window.jdFilter = { rec: '', status: '', company: '' };
+  // A company name in the Companies table jumps here with only that company's roles
+  window.jdShowCompany = (name) => {
+    window.jdFilter.company = name;
+    dash.draw('rolesBody');
+    const sec = document.getElementById('roles');
+    if (sec) sec.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  };
+  document.querySelectorAll('#jd-co-clear').forEach((el) => el.addEventListener('click', () => { window.jdFilter.company = ''; dash.draw('rolesBody'); }));
   document.querySelectorAll('#jd-rec').forEach((el) => el.addEventListener('change', () => { window.jdFilter.rec = el.value; dash.draw('rolesBody'); }));
   document.querySelectorAll('#jd-status').forEach((el) => el.addEventListener('change', () => { window.jdFilter.status = el.value; dash.draw('rolesBody'); }));
 
@@ -331,7 +348,9 @@
     if (d.status === 'loading') { msg('Loading roles from the tracker Sheet.'); return; }
     if (d.status === 'error') { msg('The Roles tab could not be read.'); return; }
     if (d.status !== 'ok') { msg('Waiting for access to the tracker Sheet.'); return; }
-    const f = window.jdFilter || { rec: '', status: '' };
+    const f = window.jdFilter || { rec: '', status: '', company: '' };
+    const chip = document.getElementById('jd-co-filter');
+    if (chip) { chip.hidden = !f.company; const nm = document.getElementById('jd-co-filter-name'); if (nm) nm.textContent = f.company || ''; }
     const rows = d.data.filter((r) => {
       const rec = jdText(r['Recommendation']);
       if (f.rec === 'worth' && !(rec === 'Apply' || rec === 'Apply with conditions')) return false;
@@ -339,6 +358,7 @@
       const st = jdText(r['Status']);
       if (f.status && st !== f.status) return false;
       if (!f.status && st === 'Ignored') return false;   // Ignored roles show only when picked
+      if (f.company && jdText(r['Company']).toLowerCase() !== f.company.toLowerCase()) return false;
       return true;
     });
     if (!d.data.length) { msg('No roles yet. The next scheduled search adds them here.'); return; }
@@ -477,7 +497,9 @@
       tr.dataset.key = encodeURIComponent(jdText(r['Company']));
       const name = tr.insertCell();
       if (jdBool(r['Favorite'])) { const s = document.createElement('span'); s.className = 'jd-star'; s.textContent = '★'; s.title = 'Favorite'; name.append(s); }
-      name.append(jdText(r['Company']));
+      const nb = document.createElement('button'); nb.type = 'button'; nb.className = 'jd-co-btn'; nb.textContent = jdText(r['Company']);
+      nb.title = 'Show this company's roles'; nb.addEventListener('click', () => window.jdShowCompany(jdText(r['Company'])));
+      name.append(nb);
       tr.insertCell().textContent = jdSearched(r['Searched']) ? 'Yes' : 'No';
       tr.insertCell().textContent = jdText(r['ATS']);
       const rd = tr.insertCell(); rd.className = 'jd-read'; rd.dataset.kind = jdText(r['Readable']); rd.textContent = jdText(r['Readable']);
