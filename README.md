@@ -180,7 +180,7 @@ of `companies.toml`. Without a Sheet, `data/roles.csv` is the tracker and
 - [x] Per company lookback windows; 30 day first search for new companies
 - [x] Pay midpoint and IC step down scoring rules
 - [x] Skip roles already applied to; skip aggregators
-- [x] LinkedIn safety net (built, now off: LinkedIn refuses automated searches; see Backlog 8)
+- [x] LinkedIn safety net (built, now off because LinkedIn refuses automated searches; see Backlog 8)
 - [x] Companies tab in the tracker decides who is searched (add, uncheck, delete,
   feed lookup, Readable column, turned off after 5 failed searches in a row)
 - [x] Pay override for product titles without a seniority word
