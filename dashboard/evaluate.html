@@ -60,6 +60,12 @@ ul{margin:0;padding-left:1.1em}li{margin:2px 0}
 #recent td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 #recent tr.pick{cursor:pointer}#recent tr.pick:hover{background:var(--soft)}
 .hidden{display:none}
+.notice{border-left:6px solid var(--ink);background:var(--soft);padding:12px 14px;display:grid;gap:8px}
+.notice.warn{border-left-color:var(--red)}
+.notice p{margin:0}
+#queue li{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:8px 0;list-style:none}
+#queue ul{padding:0}
+button.small{min-height:36px;padding:0 12px;font-size:14px}
 .ctx{background:var(--soft);padding:12px 14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
 @media(max-width:700px){.row3{grid-template-columns:minmax(0,1fr)}.verdict{grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:no-preference){#result:not(.hidden){animation:in .25s ease-out}@keyframes in{from{opacity:0;transform:translateY(6px)}}}
@@ -76,7 +82,7 @@ ul{margin:0;padding-left:1.1em}li{margin:2px 0}
 <main>
 <section class="band" style="padding-top:12px">
   <div class="ctx" id="ctxBar">
-    <span id="ctxState" class="note">Loading the rubric and profile…</span>
+    <span><span id="ctxState" class="note">Loading the rubric and profile…</span><br><span id="trkState" class="note">Checking the tracker…</span></span>
     <label class="note" style="display:flex;gap:8px;align-items:center">Replace with a new evaluator_context.md
       <input type="file" id="ctxFile" accept=".md,.txt,text/markdown,text/plain" style="width:auto;border:0;padding:0">
     </label>
@@ -88,6 +94,7 @@ ul{margin:0;padding-left:1.1em}li{margin:2px 0}
       <label>Posting link<input id="url" type="url" inputmode="url" autocomplete="off" placeholder="https://"></label>
     </div>
     <label>Posting text<textarea id="posting" placeholder="Paste the full posting, including pay, location and requirements."></textarea></label>
+    <div id="dup" class="notice warn hidden" role="status"><p id="dupText"></p><div class="bar"><button id="again" type="button" class="ghost small">Score it again anyway</button></div></div>
     <div class="bar">
       <button id="go" type="submit" disabled>Evaluate</button>
       <button id="clear" type="button" class="ghost">Clear</button>
@@ -105,10 +112,19 @@ ul{margin:0;padding-left:1.1em}li{margin:2px 0}
       <p id="fit"></p>
       <div class="filters" id="filters"></div>
       <p id="salary"></p>
-      <div class="bar"><button id="copy" type="button" class="ghost">Copy summary</button><span id="copied" class="note"></span></div>
+      <div class="notice" id="track"><p id="trackText"></p></div>
+      <div class="notice warn hidden" id="coBox"><p id="coText"></p><div class="bar"><button id="addCo" type="button" class="small">Add company to list</button></div></div>
+      <div class="bar" style="margin-top:12px"><button id="copy" type="button" class="ghost">Copy summary</button><span id="copied" class="note"></span></div>
     </div>
   </div>
   <div class="cols" id="cols"></div>
+</section>
+
+<section id="queue" class="band">
+  <h2>Waiting for the next run</h2>
+  <p class="note">The page cannot write to the tracker, so these wait in a queue. The next scheduled search adds them to the tracker, and they leave this list once the page sees them there.</p>
+  <div id="queueBody"><p class="empty">Nothing waiting.</p></div>
+  <p id="queueState" class="note"></p>
 </section>
 
 <section id="recent" class="band">
@@ -124,11 +140,25 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const REC = {apply:'Apply', apply_with_conditions:'Apply with conditions', referral_only:'Referral only', skip:'Skip'};
 const FILTERS = ['location','salary','seniority','travel','hours','function'];
 const REQUIRED = ['scores','filters','maps','gaps','culture','recommendation','salary_ask','conditions','flags','fit_summary','gap_note'];
-let db = null, sample = null, context = '', ctxVersion = null, current = null, busy = false, recent = [];
+// The tracker Sheet (read only from a page) and the cloud task that holds the queue for the next run
+const DOCS = 'Claude Docs', REMOTE = 'Claude Code Remote';
+const SHEET = 'YOUR_SHEET_ID', NODE = 'YOUR_WORKBOOK_NODE';
+const INBOX = 'YOUR_INBOX_TRIGGER', ENV = 'YOUR_ENVIRONMENT_ID';
+const INBOX_HEAD = 'This task is storage, not a job. Do nothing and end. The Evaluate a Posting page writes its queue below; the scheduled job search run reads it.';
+let db = null, sample = null, mcp = null, context = '', current = null, busy = false, recent = [];
+let queue = {roles: [], companies: []}, sheet = null, force = false;
 
 const state = (t, bad) => { const s = $('status'); s.textContent = t; s.className = bad ? 'err' : 'note'; };
 const ready = () => { $('go').disabled = busy || !sample || !context; };
-const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
+const pad = n => String(n).padStart(2, '0');
+const today = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()); };
+const hhmm = () => { const d = new Date(); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+
+// Same as jobfinder/filters.py normalize() and dedup_key(), so keys match the runs'
+const SYN = [[/\bsr\b/g,'senior'],[/\bsnr\b/g,'senior'],[/\bmgr\b/g,'manager'],[/\bdir\b/g,'director'],[/\bvp\b/g,'vice president'],[/\bpm\b/g,'product manager'],[/\bmgmt\b/g,'management'],[/\bassoc\b/g,'associate'],[/\bprin\b/g,'principal'],[/\band\b/g,' '],[/\bthe\b/g,' ']];
+const norm = t => { t = String(t || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9$ ]+/g, ' '); for (const [a, b] of SYN) t = t.replace(a, b); return t.split(/\s+/).filter(Boolean).join(' '); };
+const roleKey = (co, ti, loc) => { let l = norm(loc); if (l.includes('remote')) l = 'remote'; return [norm(co), norm(ti), l].join('|'); };
+const prefix = (co, ti) => norm(co) + '|' + norm(ti) + '|';
 
 function showCtx(meta) {
   const el = $('ctxState');
@@ -137,6 +167,93 @@ function showCtx(meta) {
   el.textContent = 'Rubric and profile loaded' + (meta && meta.updatedAt ? ', updated ' + String(meta.updatedAt).slice(0,10) : '') + ' (' + Math.round(context.length/1000) + 'k characters).';
 }
 
+// ---- Tracker reads (Claude Docs). A page may read a Sheet but never change it.
+async function readCells(name, range) {
+  const r = await mcp.callTool(DOCS, 'read', {ref: {object: 'node', id: NODE}, container: {kind: 'project', id: SHEET}, engine: 'workbook', payload: {kind: 'readCells', sheet: name, range}});
+  const p = r && r.payload; const v = p && p.value ? p.value : p;
+  return (v && v.rows) || {};
+}
+function mcpWords(e) {
+  const c = e && e.code;
+  if (c === 'needs_reauth') return 'Reconnect Claude Docs in claude.ai Settings, Connectors.';
+  if (c === 'server_not_connected') return 'Add the Claude Docs connector in claude.ai Settings, Connectors.';
+  if (c === 'not_in_manifest' || c === 'approval_required') return 'This page is not allowed to read the tracker. Allow it when asked.';
+  return 'The tracker could not be read just now.';
+}
+async function loadSheet() {
+  if (!mcp) { $('trkState').textContent = 'Tracker checks are not available in this view.'; return null; }
+  try {
+    const [roles, cos] = await Promise.all([readCells('Roles', 'V2:V3000'), readCells('Companies', 'A2:A3000')]);
+    const keys = new Map();
+    for (const [n, row] of Object.entries(roles)) { const k = String((row && row[0]) || '').replace(/^'/, ''); if (k) keys.set(k, +n); }
+    const companies = new Set();
+    for (const row of Object.values(cos)) { const c = norm(row && row[0]); if (c) companies.add(c); }
+    sheet = {keys, companies, at: new Date()};
+    $('trkState').textContent = `Tracker read: ${keys.size} roles, ${companies.size} companies.`;
+    $('trkState').className = 'note';
+    await reconcile();
+    return sheet;
+  } catch (e) {
+    $('trkState').textContent = mcpWords(e); $('trkState').className = 'err';
+    return null;
+  }
+}
+function findRole(co, ti) {
+  if (!sheet || !co || !ti) return null;
+  const pre = prefix(co, ti);
+  for (const [k, n] of sheet.keys) if (k.startsWith(pre)) return {key: k, row: n};
+  return null;
+}
+async function rowSummary(n) {
+  try {
+    const r = (await readCells('Roles', `A${n}:G${n}`))[n] || [];
+    const num = v => (v && typeof v === 'object' ? v.number : v);
+    return {status: r[0] || 'New', overall: num(r[3]), cold: num(r[4]), rec: r[6] || ''};
+  } catch (e) { return null; }
+}
+
+// ---- The queue: kept in this page's private store, mirrored to the inbox task for the next run
+async function saveQueue() {
+  queue.updatedAt = new Date().toISOString();
+  if (db) { try { await db.doc('private/queue').set(queue); } catch (e) { /* the inbox copy still goes out */ } }
+  renderQueue();
+  await pushInbox();
+}
+async function pushInbox() {
+  const qs = $('queueState');
+  if (!mcp) { qs.textContent = 'The queue is saved here, but this view cannot hand it to the next run.'; qs.className = 'err'; return false; }
+  const data = {version: 1, roles: queue.roles, companies: queue.companies.map(name => ({name}))};
+  const content = INBOX_HEAD + '\n<<<JOBFINDER_INBOX\n' + JSON.stringify(data) + '\nJOBFINDER_INBOX>>>';
+  const job_config = {ccr: {environment_id: ENV, events: [{data: {message: {content, role: 'user'}, parent_tool_use_id: null, session_id: '', type: 'user', uuid: '6f1d2c3a-0b7e-4c55-9a61-2f0b8e9d4a10'}}], session_context: {allowed_tools: [], model: 'claude-opus-5-5', sources: []}}};
+  let props = {};
+  try { props = ((await mcp.describeTool(REMOTE, 'update_trigger')).inputSchema || {}).properties || {}; } catch (e) { /* use the plain form */ }
+  const input = 'body' in props ? {trigger_id: INBOX, body: {job_config}} : {trigger_id: INBOX, job_config};
+  try {
+    await mcp.callTool(REMOTE, 'update_trigger', input);
+    qs.textContent = 'Handed to the next scheduled run.'; qs.className = 'note';
+    if (db) db.doc('private/diag').set({ok: new Date().toISOString(), props: Object.keys(props)}).catch(() => {});
+    return true;
+  } catch (e) {
+    qs.textContent = 'Saved here, but it could not be handed to the next run yet' + (e && e.code === 'server_not_connected' ? ': add the Claude Code Remote connector.' : '. It will try again the next time this page opens.');
+    qs.className = 'err';
+    if (db) db.doc('private/diag').set({error: String((e && e.code) || ''), message: String((e && e.message) || '').slice(0, 2000), props: Object.keys(props), at: new Date().toISOString()}).catch(() => {});
+    return false;
+  }
+}
+async function reconcile() {
+  if (!sheet) return;
+  const before = queue.roles.length + queue.companies.length;
+  queue.roles = queue.roles.filter(r => !sheet.keys.has(r.key) && !findRole(r.company, r.title));
+  queue.companies = queue.companies.filter(c => !sheet.companies.has(norm(c)));
+  if (queue.roles.length + queue.companies.length !== before) await saveQueue(); else renderQueue();
+}
+function renderQueue() {
+  const items = [...queue.roles.map((r, i) => ({t: 'role', i, label: `${r.title} at ${r.company}`, note: `${REC[r.recommendation] || r.recommendation}, cold ${r.cold}`})),
+                 ...queue.companies.map((c, i) => ({t: 'co', i, label: c, note: 'company to add and look up'}))];
+  $('queueBody').innerHTML = items.length ? '<ul>' + items.map(x => `<li><span><b>${esc(x.label)}</b> <span class="note">${esc(x.note)}</span></span><button type="button" class="ghost small" data-t="${x.t}" data-i="${x.i}">Remove</button></li>`).join('') + '</ul>' : '<p class="empty">Nothing waiting.</p>';
+}
+
+// ---- Result
 function render(ev, meta) {
   current = {ev, meta};
   const s = ev.scores || {};
@@ -144,7 +261,7 @@ function render(ev, meta) {
     .map(([k,l]) => `<div class="num"><b>${esc(s[k] ?? '–')}</b><span>${l}</span></div>`).join('');
   const rec = $('rec'); rec.textContent = REC[ev.recommendation] || ev.recommendation || 'No recommendation';
   rec.className = 'rec' + (ev.recommendation === 'skip' ? ' skip' : '');
-  $('who').textContent = [meta.title || ev.title, meta.company || ev.company].filter(Boolean).join(' at ') + (meta.at ? ' · ' + meta.at : '');
+  $('who').textContent = [meta.title, meta.company].filter(Boolean).join(' at ') + (meta.at ? ' · ' + meta.at : '');
   $('fit').textContent = ev.fit_summary || '';
   const f = ev.filters || {};
   $('filters').innerHTML = FILTERS.map(k => { const v = f[k] || {}; const st = v.status || 'warn';
@@ -153,43 +270,41 @@ function render(ev, meta) {
   const list = a => (a && a.length) ? '<ul>' + a.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>' : '<p class="empty">None</p>';
   const g = ev.gaps || {};
   $('cols').innerHTML = [
-    ['Where you map directly', list(ev.maps)],
-    ['Bridgeable gaps', list(g.bridgeable)],
-    ['Provable gaps', list(g.provable)],
-    ['Structural gaps', list(g.structural)],
-    ['Conditions', list(ev.conditions)],
-    ['Flags', list(ev.flags)],
-    ['Culture', `<p>${esc(ev.culture)}</p>`],
-    ['Gap note', `<p>${esc(ev.gap_note)}</p>`],
+    ['Where you map directly', list(ev.maps)], ['Bridgeable gaps', list(g.bridgeable)],
+    ['Provable gaps', list(g.provable)], ['Structural gaps', list(g.structural)],
+    ['Conditions', list(ev.conditions)], ['Flags', list(ev.flags)],
+    ['Culture', `<p>${esc(ev.culture)}</p>`], ['Gap note', `<p>${esc(ev.gap_note)}</p>`],
   ].map(([h,b]) => `<div><h3>${h}</h3>${b}</div>`).join('');
+  $('trackText').textContent = meta.track || '';
+  $('track').classList.toggle('hidden', !meta.track);
+  showCompany(meta.company);
   $('result').classList.remove('hidden');
   $('copied').textContent = '';
 }
-
+function showCompany(co) {
+  const box = $('coBox');
+  const known = !co || !sheet || sheet.companies.has(norm(co)) || queue.companies.some(c => norm(c) === norm(co));
+  box.classList.toggle('hidden', known);
+  if (!known) $('coText').textContent = `${co} is not on your company list, so its future postings are not searched.`;
+}
 function summary() {
   if (!current) return '';
   const {ev, meta} = current, s = ev.scores || {};
-  const lines = [
-    [meta.title || ev.title, meta.company || ev.company].filter(Boolean).join(' at '),
-    meta.url || '',
+  return [
+    [meta.title, meta.company].filter(Boolean).join(' at '), meta.url || '',
     'Recommendation: ' + (REC[ev.recommendation] || ev.recommendation),
     `Scores: overall ${s.overall}, cold ${s.cold}, warm ${s.warm}`,
-    ev.fit_summary || '',
-    ev.salary_ask ? 'Salary ask: ' + ev.salary_ask : '',
+    ev.fit_summary || '', ev.salary_ask ? 'Salary ask: ' + ev.salary_ask : '',
     ...FILTERS.map(k => `${k}: ${(ev.filters?.[k]?.status) || ''} ${(ev.filters?.[k]?.note) || ''}`.trim()),
-    (ev.conditions || []).length ? 'Conditions: ' + ev.conditions.join('; ') : '',
-    ev.gap_note || '',
-  ];
-  return lines.filter(Boolean).join('\n');
+    (ev.conditions || []).length ? 'Conditions: ' + ev.conditions.join('; ') : '', ev.gap_note || '',
+  ].filter(Boolean).join('\n');
 }
-
 function renderRecent() {
   if (!recent.length) { $('recentBody').innerHTML = '<p class="empty">None yet.</p>'; return; }
   $('recentBody').innerHTML = '<div class="scroll"><table class="stack"><thead><tr><th>Date</th><th>Role</th><th>Recommendation</th><th>Overall</th><th>Cold</th></tr></thead><tbody>' +
-    recent.map((r, i) => `<tr class="pick" data-i="${i}" tabindex="0"><td>${esc(r.meta.at)}</td><td>${esc([r.meta.title || r.ev.title, r.meta.company || r.ev.company].filter(Boolean).join(' at '))}</td><td>${esc(REC[r.ev.recommendation] || r.ev.recommendation)}</td><td class="n">${esc(r.ev.scores?.overall)}</td><td class="n">${esc(r.ev.scores?.cold)}</td></tr>`).join('') +
+    recent.map((r, i) => `<tr class="pick" data-i="${i}" tabindex="0"><td>${esc(r.meta.at)}</td><td>${esc([r.meta.title, r.meta.company].filter(Boolean).join(' at '))}</td><td>${esc(REC[r.ev.recommendation] || r.ev.recommendation)}</td><td class="n">${esc(r.ev.scores?.overall)}</td><td class="n">${esc(r.ev.scores?.cold)}</td></tr>`).join('') +
     '</tbody></table></div>';
 }
-
 function parseEval(text) {
   const a = text.indexOf('{'), b = text.lastIndexOf('}');
   if (a < 0 || b <= a) throw new Error('The answer had no JSON object.');
@@ -199,24 +314,62 @@ function parseEval(text) {
   return ev;
 }
 
+// Before scoring: is this role already in the tracker or the queue? Saves a scoring call.
+async function alreadyTracked(co, ti) {
+  if (!co || !ti) return null;
+  const q = queue.roles.find(r => r.key.startsWith(prefix(co, ti)));
+  if (q) return `This role is already waiting for the next run (${REC[q.recommendation] || q.recommendation}, cold ${q.cold}).`;
+  if (!sheet) await loadSheet();
+  const hit = findRole(co, ti);
+  if (!hit) return null;
+  const s = await rowSummary(hit.row);
+  return `This role is already in your tracker, row ${hit.row}` + (s ? `: ${s.status}, ${s.rec || 'not scored'}, overall ${s.overall ?? '–'}, cold ${s.cold ?? '–'}.` : '.');
+}
+
 async function evaluate(e) {
   e.preventDefault();
   const posting = $('posting').value.trim();
   if (!posting) { state('Paste the posting text first.', true); $('posting').focus(); return; }
-  if (posting.length < 200) { state('That looks short for a full posting. Paste all of it for a fair score.', true); }
-  const meta = {company: $('company').value.trim(), title: $('title').value.trim(), url: $('url').value.trim(), at: today()};
+  const typed = {company: $('company').value.trim(), title: $('title').value.trim(), url: $('url').value.trim()};
+  $('dup').classList.add('hidden');
+  if (!force) {
+    busy = true; ready(); state('Checking the tracker…');
+    const dup = await alreadyTracked(typed.company, typed.title);
+    busy = false; ready();
+    if (dup) { $('dupText').textContent = dup; $('dup').classList.remove('hidden'); state(''); return; }
+  }
+  force = false;
+  if (posting.length < 200) state('That looks short for a full posting. Paste all of it for a fair score.', true);
   const prompt = [
     'You are scoring one job posting for the candidate described below. The rubric, its ground rules and the output schema are in the context, and they are strict.',
     'Use only experience the profile confirms; overrides.md wins on conflicts. Never invent experience, metrics, tools, certifications or compliance frameworks.',
     'Follow the profile\'s writing rules in every text field.',
     '<context>\n' + context + '\n</context>',
-    '<posting>\nCompany: ' + (meta.company || 'unknown') + '\nTitle: ' + (meta.title || 'unknown') + '\nLink: ' + (meta.url || 'none') + '\n\n' + posting + '\n</posting>',
-    'Reply with only one JSON object that matches the output schema in the context, with dedup_key set to "manual". No other text.',
+    '<posting>\nCompany: ' + (typed.company || 'unknown') + '\nTitle: ' + (typed.title || 'unknown') + '\nLink: ' + (typed.url || 'none') + '\n\n' + posting + '\n</posting>',
+    'Reply with only one JSON object that matches the output schema in the context, with dedup_key set to "manual", plus one more member "posting": {"company", "title", "location", "work_setup", "salary", "posted"}, copied from the posting as written (work_setup is Remote, Hybrid or On site; posted is YYYY-MM-DD or empty; empty strings where the posting does not say). No other text.',
   ].join('\n\n');
   busy = true; ready(); state('Scoring… this takes about a minute.');
   try {
     const res = await sample(prompt, {modelTier: 'complex', onText: ({text}) => { if (text) state('Scoring… ' + text.length + ' characters so far.'); }});
     const ev = parseEval(res.text || '');
+    const px = ev.posting || {};
+    const meta = {company: typed.company || px.company || ev.company || '', title: typed.title || px.title || ev.title || '',
+                  url: typed.url, location: px.location || '', at: today()};
+    const item = {key: roleKey(meta.company, meta.title, meta.location), company: meta.company, title: meta.title,
+      location: meta.location, work_setup: px.work_setup || '', salary: px.salary || '', posted: px.posted || '',
+      link: /^https:\/\//.test(typed.url) ? typed.url : '', overall: ev.scores?.overall, cold: ev.scores?.cold, warm: ev.scores?.warm,
+      recommendation: ev.recommendation, fit_summary: ev.fit_summary || '', gap_note: ev.gap_note || '',
+      status: 'Reviewing', found: today(), slot: hhmm()};
+    // Add to the tracker through the next run, unless it is there already
+    if (!sheet) await loadSheet();
+    const there = findRole(meta.company, meta.title) || (sheet && sheet.keys.has(item.key));
+    if (there) meta.track = 'Already in your tracker, so it was not added again.';
+    else if (!meta.company || !meta.title) meta.track = 'Not queued for the tracker: add the company and title above and score it again.';
+    else if (!queue.roles.some(r => r.key === item.key)) {
+      queue.roles.push(item);
+      meta.track = 'Queued for your tracker. The next scheduled search adds it with Status Reviewing.';
+      await saveQueue();
+    } else meta.track = 'Already waiting for the next run.';
     render(ev, meta);
     state('Done.');
     recent.unshift({ev, meta}); recent = recent.slice(0, 25); renderRecent();
@@ -225,9 +378,9 @@ async function evaluate(e) {
       catch (err) { state('Done, but it could not be saved to recent evaluations.', true); }
     }
   } catch (err) {
-    if (err && err.code === 'not_granted') { state('This page was not allowed to ask Claude. Allow it and try again.', true); }
-    else if (err && err.code === 'rate_limited') { state('Too many requests right now. Wait a minute and try again.', true); }
-    else { state((err && err.message) || 'Scoring failed.', true); }
+    if (err && err.code === 'not_granted') state('This page was not allowed to ask Claude. Allow it and try again.', true);
+    else if (err && err.code === 'rate_limited') state('Too many requests right now. Wait a minute and try again.', true);
+    else state((err && err.message) || 'Scoring failed.', true);
   } finally { busy = false; ready(); }
 }
 
@@ -240,13 +393,19 @@ async function loadContext() {
   } catch (err) { clearTimeout(timer); $('ctxState').textContent = 'Could not read the saved rubric and profile.'; $('ctxState').className = 'err'; }
   ready();
 }
-
 async function loadRecent() {
   try {
     const q = await db.collection('private/evals/items').orderBy('savedAt', 'desc').limit(25).get();
     recent = q.docs.map(d => d.data()).filter(d => d && d.ev && d.meta);
     renderRecent();
-  } catch (err) { /* recent list is a convenience */ }
+  } catch (err) { /* the recent list is a convenience */ }
+}
+async function loadQueue() {
+  try {
+    const snap = await db.doc('private/queue').get();
+    if (snap.exists) { const d = snap.data(); queue = {roles: Array.isArray(d.roles) ? d.roles.slice() : [], companies: Array.isArray(d.companies) ? d.companies.slice() : []}; }
+  } catch (err) { /* empty queue */ }
+  renderQueue();
 }
 
 $('ctxFile').addEventListener('change', async ev => {
@@ -261,9 +420,20 @@ $('ctxFile').addEventListener('change', async ev => {
   } catch (err) { $('ctxState').textContent = 'Could not save it. Only the page owner can.'; $('ctxState').className = 'err'; }
   ev.target.value = '';
 });
-
 $('form').addEventListener('submit', evaluate);
-$('clear').addEventListener('click', () => { for (const id of ['company','title','url','posting']) $(id).value = ''; state(''); $('posting').focus(); });
+$('again').addEventListener('click', () => { force = true; $('dup').classList.add('hidden'); $('form').requestSubmit(); });
+$('clear').addEventListener('click', () => { for (const id of ['company','title','url','posting']) $(id).value = ''; state(''); $('dup').classList.add('hidden'); $('posting').focus(); });
+$('addCo').addEventListener('click', async () => {
+  const co = current && current.meta.company; if (!co) return;
+  if (!queue.companies.some(c => norm(c) === norm(co))) queue.companies.push(co);
+  $('coBox').classList.add('hidden');
+  await saveQueue();
+});
+$('queueBody').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-t]'); if (!b) return;
+  if (b.dataset.t === 'role') queue.roles.splice(+b.dataset.i, 1); else queue.companies.splice(+b.dataset.i, 1);
+  await saveQueue();
+});
 $('copy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(summary()); $('copied').textContent = 'Copied.'; }
   catch (err) { $('copied').textContent = 'Copy was blocked by the browser.'; }
@@ -275,9 +445,11 @@ $('recentBody').addEventListener('keydown', e => { if (e.key === 'Enter') { cons
   try { sample = await claude.use('sample'); } catch (err) { sample = null; }
   if (!sample) state('Asking Claude is not available in this view.', true);
   try { db = await claude.use('db'); } catch (err) { db = null; }
-  if (db) { loadContext(); loadRecent(); }
+  try { mcp = await claude.use('mcp'); } catch (err) { mcp = null; }
+  if (db) { loadContext(); loadRecent(); await loadQueue(); }
   else { $('ctxState').textContent = 'Sign in to load the saved rubric and profile.'; $('ctxState').className = 'err'; }
   ready();
+  loadSheet();
 })();
 }
 </script>

@@ -490,11 +490,19 @@ def plan_writeback(toml_companies: list[dict], log=print) -> dict | None:
     seen = set(snap.get("seen", []))
     last = max(r["row"] for r in snap["rows"] if r.get("row"))
     new = [c for c in toml_companies if key(c["name"]) not in seen]
+    # Companies queued on the Evaluate a Posting page: name-only rows, looked up next run
+    from .inbox import company_names
+    have = seen | {key(c["name"]) for c in toml_companies}
+    for name in company_names():
+        if key(name) not in have:
+            have.add(key(name))
+            new.append({"name": name, "enabled": True, "ats": None, "note": "Added from the evaluate page",
+                        "inbox": True})
     appended = []
     if new:
         rows = []
         for c in new:
-            readable = "Yes" if c.get("ats") in SUPPORTED else "No"
+            readable = "Checking" if c.get("inbox") else ("Yes" if c.get("ats") in SUPPORTED else "No")
             curated = ("Job family" if c.get("facets") else "Keyword search") if c.get("ats") == "workday" else None
             rows.append([c["name"], c.get("enabled", True), LABELS.get(c.get("ats"), c.get("ats")),
                          _board_text(c), curated, _local(state.get(c["name"])) and {"date": _local(state.get(c["name"]))[:10]},

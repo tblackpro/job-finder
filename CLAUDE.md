@@ -34,6 +34,14 @@ them against a candidate profile. You (Claude) are the evaluator when
    --after <revision it returned>` (step 7's readSheets comes after it, so
    step 7 does not count it). Report what pull printed. If the Sheet cannot be reached, or `[tracker]` has no sheet_id,
    skip this step: the last statuses in `data/sheet_status.json` stand.
+0c. The Evaluate a Posting page's queue (see `jobfinder/inbox.py`). With the
+   Claude Code Remote connector, read the cloud task named by `[tracker]`
+   inbox_trigger in `config/settings.toml` and save its prompt text, exactly as
+   it is, to `out/inbox.txt`; then `python -m jobfinder inbox` and report what
+   it prints. `record` adds the queued roles and companies with this run's rows.
+   Never change or run that task: the page keeps it current. Skip this step
+   when `[tracker]` has no inbox_trigger. If it cannot
+   be read, skip this step: the page keeps its queue and the next run gets it.
 1. `python -m jobfinder fetch` (add `--lookback-hours N` only if asked).
    It can take 10 to 15 minutes. Run it in the background with a tool timeout
    of at least 60 minutes; a 10 minute timeout kills it before it writes output.

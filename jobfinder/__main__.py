@@ -18,6 +18,7 @@
   python -m jobfinder statuses range               which Roles rows to read (the last 14 days)
   python -m jobfinder statuses pull                read out/roles_status_cells.json (the Roles tab's Status)
   python -m jobfinder statuses written --before B --after A   the Ignored edits landed
+  python -m jobfinder inbox                        read out/inbox.txt (the evaluate page's queue)
 """
 from __future__ import annotations
 
@@ -31,7 +32,7 @@ from .config import OUT, load_profile, load_settings
 from .evaluate import evaluate_api, posting_text, validate, write_context
 from .pipeline import fetch
 from .sheet import write_sheet_rows
-from .store import append_run, read_roles, read_runs, update_source_state, upsert_roles
+from .store import append_run, known_keys, read_roles, read_runs, update_source_state, upsert_roles
 from .workday_cache import refresh_status
 
 
@@ -91,7 +92,12 @@ def cmd_record(args) -> int:
             "Recommendation": ev["recommendation"],
         })
     rows.sort(key=lambda r: float(r["Cold Score"] or 0), reverse=True)
-    added = upsert_roles(rows)
+    # Roles scored on the Evaluate a Posting page and queued for this run
+    from .inbox import role_rows
+    from .pipeline import now_local
+    taken = known_keys() | {r["Dedup Key"] for r in rows}
+    queued = [r for r in role_rows(now_local()) if r["Dedup Key"] not in taken]
+    added = upsert_roles(rows + queued)
     st = run["stats"]
     failed = run.get("failed_sources") or []
     # A run that reached no source is not "Done": recording it as Done would move
@@ -113,6 +119,7 @@ def cmd_record(args) -> int:
         "Failed Sources": "; ".join(failed),
         "Notes": "; ".join(x for x in [
             args.note or "",
+            f"{len(queued)} added from the evaluate page" if queued else "",
             ("Skipped, already applied: " + ", ".join(
                 f"{a['company']} {a['title']}" for a in run.get("already_worked") or []))
             if run.get("already_worked") else "",
@@ -125,6 +132,8 @@ def cmd_record(args) -> int:
         plan_writeback(load_profile().toml_companies)
     except Exception as e:
         print(f"Companies tab writeback not planned: {e!r}")
+    from .inbox import done as inbox_done
+    inbox_done()
     print(f"Run {result}. Recorded {len(rows)} evaluated roles ({len(added)} new) to data/roles.csv. "
           f"Sheet rows ready in out/sheet_rows.json")
     return 0
@@ -235,6 +244,7 @@ def main(argv=None) -> int:
     cp.add_argument("--before", type=int, help="revision: readSheets revision before the run's writes")
     cp.add_argument("--after", type=int, help="revision: revision the run's last update returned")
     cp.add_argument("--updates", type=int, help="revision: how many applyEdits the run sent")
+    sub.add_parser("inbox", help="read out/inbox.txt, the Evaluate a Posting page's queue")
     st = sub.add_parser("statuses", help="Status from the Sheet's Roles tab (see jobfinder/tracker_status.py)")
     st.add_argument("action", choices=["range", "pull", "written"])
     st.add_argument("--file", default=None, help="pull: saved readCells results (default out/roles_status_cells.json)")
@@ -242,6 +252,9 @@ def main(argv=None) -> int:
     st.add_argument("--after", type=int, help="written: revision those edits returned")
     args = ap.parse_args(argv)
 
+    if args.cmd == "inbox":                      # the evaluate page's queue (see jobfinder/inbox.py)
+        from .inbox import pull as inbox_pull
+        return inbox_pull()
     if args.cmd == "statuses":                   # before load_profile, which reads the snapshot
         from . import tracker_status as T
         if args.action == "range":
