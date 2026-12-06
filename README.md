@@ -16,10 +16,10 @@ is inconsistent from one day to the next. My first automated attempt searched
 job boards through a browser and kept breaking: sign in walls, rate limits,
 and runs that failed whenever the computer went to sleep.
 
-## What it does
+## Summary
 1. **Finds roles** from companies' own job systems (Greenhouse, Ashby, Lever,
    SmartRecruiters, Workable, iCIMS, Workday, Rippling, Radancy and Avature),
-   three times a day, in the cloud.
+   on a schedule several times a day, in the cloud.
 2. **Screens them in code** for the clear cut rules: title and level, posting
    date, remote or commutable location, pay floor, roles already applied to,
    and job aggregators.
@@ -32,6 +32,73 @@ and runs that failed whenever the computer went to sleep.
    company to search it or pause it, type a new name to have its job system
    looked up, and star favorites. A company that fails 5 searches in a row is
    paused and marked, so a broken feed never fails silently.
+
+## Features
+
+### Finding roles
+- **Reads employers' own job systems.** Greenhouse, Ashby, Lever, SmartRecruiters,
+  Workable, iCIMS, Workday, Rippling, Radancy and Avature, with full descriptions
+  and posted pay.
+- **Runs on a schedule, several times a day, in the cloud.** No computer needed,
+  except for Workday.
+- **Workday from a home connection.** Workday throttles cloud networks, so a small
+  background task on a home PC reads Workday companies before each cloud run.
+- **A lookback window per company.** A company that failed or was skipped catches
+  up on its next run, so no posting is lost.
+- **A careful first search.** A newly added company looks back 30 days, narrowed
+  automatically if that would flood the run.
+- **Works within each site's limits.** Requests identify themselves honestly. A
+  site that refuses automated access is left out, not worked around.
+
+### Screening
+- **Rules in code before any AI.** Title and level, posting date, remote or
+  commutable location, pay floor, job aggregators, and roles already applied to.
+- **Pay can prove seniority.** A title with no seniority word still passes when
+  the posted pay midpoint clears the profile's floor.
+- **Dedup across sources.** The same role seen in two places is scored once, and
+  the employer's own posting is preferred.
+
+### Scoring
+- **Claude scores every role that passes, with one rubric.** Overall fit, odds of
+  a cold application, odds with a referral, gaps sorted by kind, and a
+  recommendation with a salary ask.
+- **Only confirmed experience counts.** The evaluator never invents experience,
+  metrics or frameworks, and lists anything unconfirmed as a gap.
+- **Two evaluator modes behind one switch.** Plan mode scores inside a Claude
+  session on an existing subscription. API mode runs fully unattended through
+  the Claude API.
+- **Paste a posting into Claude** and it is scored the same way as a scheduled
+  run's roles.
+
+### Tracker
+- **A spreadsheet the job seeker owns.** Each run adds new roles at the top.
+  Status and notes are never overwritten.
+- **Status feeds back into the search.** Roles marked Applied, Interviewing,
+  Rejected or Passed join the application history, so reposts are skipped.
+- **Unread roles are cleared automatically.** A role still New 72 hours after it
+  was found is marked Ignored and drops out of view, and it stays in the tracker.
+- **The company list lives in the spreadsheet.** Check or uncheck a company to
+  search or pause it, type a new name to have its job system looked up, and star
+  favorites.
+- **Broken feeds never fail silently.** A company that fails 5 searches in a row
+  is paused and marked Failing with the last error.
+- **Low cost to run.** A run skips reading the company list when nobody has
+  edited the spreadsheet.
+
+### Dashboard
+- **A live view of the tracker.** Headline counts, then a sortable and resizable
+  grid of roles with filters by recommendation and status.
+- **A Companies view.** Each company's job system, whether it can be read, when it
+  was last searched and any run note, with favorites first, a filter and a name
+  search.
+- **Run history and health.** Each search's postings read, roles added, missed
+  sources and Workday refresh status.
+
+### Reuse
+- **Everything personal lives in one profile folder.** A new job seeker copies the
+  template and edits text files.
+- **A fictional example profile** ships with the public version, so the whole
+  pipeline can be tried without personal data.
 
 ## Product decisions
 | Decision | Why |
@@ -107,7 +174,7 @@ of `companies.toml`. Without a Sheet, `data/roles.csv` is the tracker and
 ## Status
 - [x] ATS fetchers, filters, dedup, local tracker
 - [x] Shared rubric and output schema; plan and API evaluator modes
-- [x] Scheduled cloud runs (three a day, plan mode)
+- [x] Scheduled cloud runs (several a day, plan mode)
 - [x] Cloud tracker (Claude Sheet) and live dashboard with a sortable grid
 - [x] 950+ companies across health tech, payers, life sciences, payments and SaaS
 - [x] Per company lookback windows; 30 day first search for new companies
@@ -148,6 +215,11 @@ Planned improvements, roughly in order. Runs still never apply to jobs or contac
 6. **Archive tab for old roles.** Move Ignored, Passed, Rejected and Closed roles
    older than a set age from Roles to a Roles Archive tab, so the working list
    stays short. Archived roles still count as worked through.
+7. **Run times set by the job seeker.** Add, remove and change the times searches
+   run, up to 10 a day.
+8. **LinkedIn and Indeed.** Possible future sources, tracked here. Both refuse
+   automated searches today, so they come in only through access the sites
+   allow, such as an official partner program.
 
 ## Layout
 - `jobfinder/`: fetchers, filters, dedup, windows, the Workday cache, recording
