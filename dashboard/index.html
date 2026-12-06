@@ -58,6 +58,12 @@
   th[aria-sort="ascending"] .jd-sort::after { content: "\2191"; opacity: 1; }
   th[aria-sort="descending"] .jd-sort::after { content: "\2193"; opacity: 1; }
   th[aria-sort="ascending"] .jd-sort, th[aria-sort="descending"] .jd-sort { color: var(--color-fg); }
+  .jd-scroll-tall { max-height: 480px; overflow-y: auto; }
+  .jd-input { font: inherit; font-size: var(--cds-font-size-body); padding: 3px 8px; border: 1px solid var(--color-border-line); border-radius: 6px; background: var(--color-panel); color: var(--color-fg); }
+  .jd-star { color: var(--color-warn); margin-right: 4px; }
+  .jd-read[data-kind="Yes"] { color: var(--color-ok); }
+  .jd-read[data-kind="Failing"] { color: var(--color-bad); }
+  .jd-read[data-kind="No"], .jd-read[data-kind="Checking"] { color: var(--color-fg-muted); }
   .jd-date { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
 </style>
 
@@ -95,7 +101,7 @@
 
   <section class="jd-section" id="roles">
     <h2>Roles</h2>
-    <p class="jd-sub">Newest first, then highest score. Click a heading to sort, again to reverse; drag a heading's right edge to resize. Set Status and My Notes in the <a href="YOUR_TRACKER_URL" target="_blank" rel="noopener">tracker</a>; this page reads it live.</p>
+    <p class="jd-sub">Newest first, then highest score. Click a heading to sort, again to reverse; drag a heading's right edge to resize. Set Status and My Notes in the <a href="YOUR_TRACKER_URL" target="_blank" rel="noopener">tracker</a>; this page reads it live. Roles still New 72 hours after they were found are marked Ignored and hidden here; pick Ignored under Status to see them.</p>
     <div class="jd-controls">
       <label for="jd-rec">Recommendation
         <select class="dash-select" id="jd-rec">
@@ -119,6 +125,7 @@
           <option value="Rejected">Rejected</option>
           <option value="Passed">Passed</option>
           <option value="Closed">Closed</option>
+          <option value="Ignored">Ignored</option>
         </select>
       </label>
     </div>
@@ -171,6 +178,40 @@
     </section>
   </div>
 
+  <section class="jd-section" id="companies">
+    <h2>Companies</h2>
+    <p class="jd-sub">Who each search covers, from the Companies tab of the <a href="YOUR_TRACKER_URL" target="_blank" rel="noopener">tracker</a>, favorites first. Add, uncheck or star companies there.</p>
+    <div class="jd-controls">
+      <label for="jd-co-show">Show
+        <select class="dash-select" id="jd-co-show">
+          <option value="searched">Searched</option>
+          <option value="fav">Favorites</option>
+          <option value="issues">Not readable or failing</option>
+          <option value="all">All</option>
+        </select>
+      </label>
+      <label for="jd-co-find">Find
+        <input class="jd-input" id="jd-co-find" type="search" placeholder="Company name" autocomplete="off">
+      </label>
+      <span class="jd-sub" id="jd-co-count"></span>
+    </div>
+    <div class="jd-scroll jd-scroll-tall">
+      <table class="jd-table" data-source="companies" data-row-key="Company">
+        <thead>
+          <tr>
+            <th data-field="Company">Company</th>
+            <th data-field="Searched">Searched</th>
+            <th data-field="ATS">Job system</th>
+            <th data-field="Readable">Readable</th>
+            <th data-field="Last Searched">Last searched</th>
+            <th data-field="Run Note">Run note</th>
+          </tr>
+        </thead>
+        <tbody data-draw="coBody"></tbody>
+      </table>
+    </div>
+  </section>
+
   <section class="jd-section" id="runs">
     <h2>Run history</h2>
     <p class="jd-sub">Each scheduled search. Companies that fail or get skipped catch up on their next run.</p>
@@ -199,6 +240,7 @@
   // The tracker Sheet's tabs arrive as readCells answers; read.sheet turns them into rows.
   dash.loader('roles', { description: 'Rows of the Roles tab, first row as column names', fn: ({ answer, read }) => read.sheet(answer) });
   dash.loader('runs', { description: 'Rows of the Run Log tab, first row as column names', fn: ({ answer, read }) => read.sheet(answer) });
+  dash.loader('companies', { description: 'Rows of the Companies tab, first row as column names', fn: ({ answer, read }) => read.sheet(answer) });
   dash.loader('settings', { description: 'Rows of the Settings tab, first row as column names', fn: ({ answer, read }) => read.sheet(answer) });
 
   dash.calc('summary', {
@@ -294,7 +336,9 @@
       const rec = jdText(r['Recommendation']);
       if (f.rec === 'worth' && !(rec === 'Apply' || rec === 'Apply with conditions')) return false;
       if (f.rec && f.rec !== 'worth' && rec !== f.rec) return false;
-      if (f.status && jdText(r['Status']) !== f.status) return false;
+      const st = jdText(r['Status']);
+      if (f.status && st !== f.status) return false;
+      if (!f.status && st === 'Ignored') return false;   // Ignored roles show only when picked
       return true;
     });
     if (!d.data.length) { msg('No roles yet. The next scheduled search adds them here.'); return; }
@@ -400,6 +444,46 @@
     const v = d.status === 'ok' && d.data.length ? jdText(d.data[0]['Workday Refresh']) : '';
     el.textContent = v || '—';
     el.classList.toggle('jd-fail', jdWorkdayIssue(v));
+  });
+
+  // Companies: who is searched, favorites first, then by name
+  window.jdCo = { show: 'searched', find: '' };
+  document.querySelectorAll('#jd-co-show').forEach((el) => el.addEventListener('change', () => { window.jdCo.show = el.value; dash.draw('coBody'); }));
+  document.querySelectorAll('#jd-co-find').forEach((el) => el.addEventListener('input', () => { window.jdCo.find = el.value; dash.draw('coBody'); }));
+  const jdBool = (v) => v === true || /^true$/i.test(jdText(v));
+  const jdSearched = (v) => v !== false && !/^(false|no|0)$/i.test(jdText(v));   // a blank box counts as searched
+  dash.draw('coBody', (tbody) => {
+    const d = dash.data('companies');
+    const count = document.getElementById('jd-co-count');
+    tbody.replaceChildren();
+    const msg = (t) => { const tr = tbody.insertRow(); const td = tr.insertCell(); td.colSpan = 6; td.className = 'jd-empty'; td.textContent = t; };
+    if (d.status === 'loading') { msg('Loading the Companies tab.'); return; }
+    if (d.status !== 'ok') { msg('The Companies tab could not be read.'); return; }
+    const all = d.data.filter((r) => jdText(r['Company']));
+    const f = window.jdCo || { show: 'searched', find: '' };
+    const q = f.find.trim().toLowerCase();
+    const rows = all.filter((r) => {
+      const readable = jdText(r['Readable']);
+      if (f.show === 'fav' && !jdBool(r['Favorite'])) return false;
+      if (f.show === 'searched' && !jdSearched(r['Searched'])) return false;
+      if (f.show === 'issues' && !(readable === 'No' || readable === 'Failing')) return false;
+      if (q && !jdText(r['Company']).toLowerCase().includes(q)) return false;
+      return true;
+    }).sort((a, b) => (jdBool(b['Favorite']) - jdBool(a['Favorite'])) || jdText(a['Company']).localeCompare(jdText(b['Company'])));
+    if (count) count.textContent = `${rows.length} of ${all.length} companies`;
+    if (!rows.length) { msg('No companies match.'); return; }
+    for (const r of rows) {
+      const tr = tbody.insertRow();
+      tr.dataset.key = encodeURIComponent(jdText(r['Company']));
+      const name = tr.insertCell();
+      if (jdBool(r['Favorite'])) { const s = document.createElement('span'); s.className = 'jd-star'; s.textContent = '★'; s.title = 'Favorite'; name.append(s); }
+      name.append(jdText(r['Company']));
+      tr.insertCell().textContent = jdSearched(r['Searched']) ? 'Yes' : 'No';
+      tr.insertCell().textContent = jdText(r['ATS']);
+      const rd = tr.insertCell(); rd.className = 'jd-read'; rd.dataset.kind = jdText(r['Readable']); rd.textContent = jdText(r['Readable']);
+      const ls = tr.insertCell(); ls.className = 'jd-date'; ls.textContent = jdText(r['Last Searched']);
+      const note = tr.insertCell(); note.className = 'jd-fit'; note.textContent = jdText(r['Run Note']);
+    }
   });
 
   dash.draw('runsBody', (tbody) => {

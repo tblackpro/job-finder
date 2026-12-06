@@ -53,6 +53,9 @@ def load_profile(name: str | None = None) -> Profile:
     if (path / "history.csv").exists():
         with open(path / "history.csv", newline="", encoding="utf-8") as f:
             history = list(csv.DictReader(f))
+    # Roles worked through in the tracker Sheet count as history too
+    from .tracker_status import history_rows
+    history += history_rows()
     # The tracker Sheet's Companies tab decides who is searched (see companies.py)
     from .companies import merge
     return Profile(name, path, filters, merge(companies), history, companies)

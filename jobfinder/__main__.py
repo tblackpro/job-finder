@@ -14,6 +14,8 @@
   python -m jobfinder companies written            mark those edits applied
   python -m jobfinder companies discover [--web]   look up feeds for new Sheet rows
   python -m jobfinder companies find NAME [LINK]   look up one company's job feed
+  python -m jobfinder statuses pull                read out/roles_status_cells.json (the Roles tab's Status)
+  python -m jobfinder statuses written --before B --after A   the Ignored edits landed
 """
 from __future__ import annotations
 
@@ -193,7 +195,22 @@ def main(argv=None) -> int:
     cp.add_argument("--before", type=int, help="revision: readSheets revision before the run's writes")
     cp.add_argument("--after", type=int, help="revision: revision the run's last update returned")
     cp.add_argument("--updates", type=int, help="revision: how many applyEdits the run sent")
+    st = sub.add_parser("statuses", help="Status from the Sheet's Roles tab (see jobfinder/tracker_status.py)")
+    st.add_argument("action", choices=["pull", "written"])
+    st.add_argument("--file", default=None, help="pull: saved readCells results (default out/roles_status_cells.json)")
+    st.add_argument("--before", type=int, help="written: revision before the Ignored edits")
+    st.add_argument("--after", type=int, help="written: revision those edits returned")
     args = ap.parse_args(argv)
+
+    if args.cmd == "statuses":                   # before load_profile, which reads the snapshot
+        from . import tracker_status as T
+        if args.action == "pull":
+            path = Path(args.file) if args.file else T.CELLS
+            if not path.exists():
+                print(f"No {path}; read the Roles tab first (see CLAUDE.md)")
+                return 1
+            return T.pull(json.loads(path.read_text(encoding="utf-8")))
+        return T.written(args.before, args.after)
 
     settings = load_settings()
     profile = load_profile()

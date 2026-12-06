@@ -116,9 +116,11 @@ of `companies.toml`. Without a Sheet, `data/roles.csv` is the tracker and
   feed lookup, Readable column, turned off after 5 failed searches in a row)
 - [x] Pay override for product titles without a seniority word
 - [x] Favorite column in the Companies tab (a checkbox for now)
+- [x] Runs read Status from the tracker into the application history; roles
+  still New 72 hours after they were found are marked Ignored and hidden on the
+  dashboard
+- [x] Companies section on the dashboard (favorites first, filter and find)
 - [ ] Settings editable from the tracker (filters, run times)
-- [ ] Runs read Status from the tracker into the application history
-- [ ] A dependable broad source (job alert emails or an aggregator API)
 - [ ] Paste a posting into the dashboard to evaluate it
 
 ## Backlog
@@ -126,9 +128,8 @@ Planned improvements, roughly in order. Runs still never apply to jobs or contac
 
 1. **Add companies from the dashboard.** Look up a company by name or careers
    link, show the job feed found, and add it to the search list in one click.
-2. **Companies tab on the dashboard.** See the company list with ATS, Readable,
-   Last Searched and Run Note.
-   - Later, add, remove and turn companies on or off from the dashboard.
+2. **Manage companies from the dashboard.** Add, remove, star and turn companies
+   on or off from the dashboard's Companies section, not only in the tracker.
 3. **Several profiles in one install.** Define more than one job seeker against
    the same app, each with its own filters, companies and history, and show each
    profile's roles in its own tab.
@@ -142,6 +143,9 @@ Planned improvements, roughly in order. Runs still never apply to jobs or contac
    - Uses only experience the profile confirms; nothing is invented.
 5. **Job specific cover letter.** Built from the profile for one role, on demand.
    - Needs a base resume format to start from.
+6. **Archive tab for old roles.** Move Ignored, Passed, Rejected and Closed roles
+   older than a set age from Roles to a Roles Archive tab, so the working list
+   stays short. Archived roles still count as worked through.
 
 ## Layout
 - `jobfinder/`: fetchers, filters, dedup, windows, the Workday cache, recording

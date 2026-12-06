@@ -20,6 +20,20 @@ them against a candidate profile. You (Claude) are the evaluator when
    If the Sheet cannot be reached, skip this step: runs use the last snapshot
    in `data/companies_sheet.json`. Skip it too when `[tracker]` has no
    sheet_id: runs then search `companies.toml` as it is.
+0b. Read Status from the Roles tab (see `jobfinder/tracker_status.py`), every
+   run, with the readSheets from step 0. `readCells` on `Roles`
+   `A2:A<last row of filledRange>` (Status) and `V2:V<last row>` (Dedup Key).
+   Save both results, exactly as returned, as a JSON list to
+   `out/roles_status_cells.json`, then `python -m jobfinder statuses pull`.
+   Roles marked Applying, Applied, Interviewing, Offer, Rejected or Passed join
+   the application history. If pull wrote `out/status_writeback.json` (roles
+   still New 72 hours after they were found), first `readCells` each cell in
+   its `verify` list; if any differs, skip the writeback and say so. Otherwise
+   send its `edits` as one `applyEdits` now, before step 7 inserts rows, then
+   `python -m jobfinder statuses written --before <revision you sent on>
+   --after <revision it returned>` (step 7's readSheets comes after it, so
+   step 7 does not count it). Report what pull printed. If the Sheet cannot be reached, or `[tracker]` has no sheet_id,
+   skip this step: the last statuses in `data/sheet_status.json` stand.
 1. `python -m jobfinder fetch` (add `--lookback-hours N` only if asked).
    It can take 10 to 15 minutes. Run it in the background with a tool timeout
    of at least 60 minutes; a 10 minute timeout kills it before it writes output.
@@ -57,7 +71,8 @@ them against a candidate profile. You (Claude) are the evaluator when
      given (inserting beside row 2 gives them the Status and Recommendation
      dropdowns). Then the same for `Run Log` with the one `run_log` row.
      If a tab has no data rows yet (row 2 blank), `writeCells` at `A2` instead.
-   - Never change existing rows: Status and My Notes are the user's.
+   - Never change existing rows: Status and My Notes are the user's. The one
+     exception is step 0b, which marks roles still New after 72 hours Ignored.
    - Companies tab: `record` wrote `out/companies_writeback.json` (none when
      there is nothing to change). First `readCells` each cell in its `verify`
      list; if any differs from the value given, the tab was re-sorted: skip the
