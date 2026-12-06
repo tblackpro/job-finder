@@ -102,6 +102,47 @@ Run Note and Favorite with one company in row 2. The next run adds the rest
 of `companies.toml`. Without a Sheet, `data/roles.csv` is the tracker and
 `companies.toml` alone decides who is searched.
 
+## Status
+- [x] ATS fetchers, filters, dedup, local tracker
+- [x] Shared rubric and output schema; plan and API evaluator modes
+- [x] Scheduled cloud runs (three a day, plan mode)
+- [x] Cloud tracker (Claude Sheet) and live dashboard with a sortable grid
+- [x] 950+ companies across health tech, payers, life sciences, payments and SaaS
+- [x] Per company lookback windows; 30 day first search for new companies
+- [x] Pay midpoint and IC step down scoring rules
+- [x] Skip roles already applied to; skip aggregators
+- [x] LinkedIn safety net (best effort)
+- [x] Companies tab in the tracker decides who is searched (add, uncheck, delete,
+  feed lookup, Readable column, turned off after 5 failed searches in a row)
+- [x] Pay override for product titles without a seniority word
+- [x] Favorite column in the Companies tab (a checkbox for now)
+- [ ] Settings editable from the tracker (filters, run times)
+- [ ] Runs read Status from the tracker into the application history
+- [ ] A dependable broad source (job alert emails or an aggregator API)
+- [ ] Paste a posting into the dashboard to evaluate it
+
+## Backlog
+Planned improvements, roughly in order. Runs still never apply to jobs or contact anyone.
+
+1. **Add companies from the dashboard.** Look up a company by name or careers
+   link, show the job feed found, and add it to the search list in one click.
+2. **Companies tab on the dashboard.** See the company list with ATS, Readable,
+   Last Searched and Run Note.
+   - Later, add, remove and turn companies on or off from the dashboard.
+3. **Several profiles in one install.** Define more than one job seeker against
+   the same app, each with its own filters, companies and history, and show each
+   profile's roles in its own tab.
+4. **Tailored resume per job, on demand.** A download button on a role in the grid
+   builds a resume for that job from the profile and the base resume, only when
+   clicked.
+   - Adjustments come back as Microsoft Word tracked changes, so every edit can be
+     reviewed, accepted or rejected.
+   - Needs a base resume in .doc or .docx to start, and lets that base be replaced
+     with a newer version.
+   - Uses only experience the profile confirms; nothing is invented.
+5. **Job specific cover letter.** Built from the profile for one role, on demand.
+   - Needs a base resume format to start from.
+
 ## Layout
 - `jobfinder/`: fetchers, filters, dedup, windows, the Workday cache, recording
 - `evaluator/`: the scoring rubric and its JSON schema
