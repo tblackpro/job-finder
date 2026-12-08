@@ -661,6 +661,7 @@ function render(ev, meta, posting) {
   showCompany(meta.company);
   $('result').classList.remove('hidden');
   $('copied').textContent = '';
+  renderTailor();   // a reopened evaluation sets the tailor buttons for its own posting
 }
 const NO_NAME = /^(not stated|not specified|unknown|unnamed|n\/?a|none|confidential|undisclosed|stealth)?$/i;
 function showCompany(co) {

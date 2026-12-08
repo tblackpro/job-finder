@@ -213,6 +213,10 @@ python -m jobfinder workday                     # refresh the Workday cache from
 ```
 API mode needs `pip install -r requirements-api.txt` and an Anthropic API key.
 
+Tests: `python -m unittest` runs the whole suite on fictional data, with no
+network calls except the two page libraries (d3 and JSZip) the page tests load
+from public CDNs. They skip when offline; `JOBFINDER_SKIP_PAGES=1` skips them.
+
 To make it your own, copy `profiles/_template/` to `profiles/<you>/`, fill in
 the files, list your companies, and set `active_profile` in
 `config/settings.toml`.
@@ -256,6 +260,8 @@ of `companies.toml`. Without a Sheet, `data/roles.csv` is the tracker and
   evaluate page; the next search applies them)
 - [x] Roles Archive tab (old Ignored, Passed, Rejected and Closed roles move off
   the Roles tab once a day; they still count as worked through)
+- [x] Automated tests for the pipeline, the tracker sync and both pages
+  (`python -m unittest`, fictional data only)
 
 ## Backlog
 Planned improvements, roughly in order. Runs still never apply to jobs or contact anyone.
@@ -274,6 +280,7 @@ Planned improvements, roughly in order. Runs still never apply to jobs or contac
 - `evaluator/`: the scoring rubric and its JSON schema
 - `profiles/example/`: a fictional job seeker; `profiles/_template/` to start your own
 - `dashboard/`: the live dashboard page and the Evaluate a Posting page
+- `tests/`: the automated tests, each run in a temporary copy with fictional data
 - `CLAUDE.md`: the procedure a scheduled Claude run follows
 
 ## Built with

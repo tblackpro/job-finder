@@ -150,6 +150,8 @@ format the rubric describes.
   clicks for one role: resume edits come back as Word tracked changes to a copy
   of the base .docx (Word .docx only, never PDF), the letter is a new .docx in
   the base's package, and the base is never changed.
+- After changing code or a page, run `python -m unittest` and fix what fails before
+  committing. Tests run a temporary copy with fictional data and never touch `data/`.
 - Profile files hold personal data. Do not copy them anywhere outside this repo.
 - Writing style for anything user facing: follow the profile's writing rules
   (see the profile's notes).
@@ -165,3 +167,4 @@ format the rubric describes.
 - `profiles/<name>/`: everything specific to one job seeker; `_template/` for new users
 - `config/settings.toml`: active profile and evaluator mode switch
 - `data/`: tracker CSVs written by runs
+- `tests/`: the automated tests (`python -m unittest`); `tests/pages.py` runs both pages headless

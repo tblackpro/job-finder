@@ -1,0 +1,367 @@
+"""The dashboard and the Evaluate a Posting page, driven in a headless browser
+with fictional data (see tests/pages.py). What the evaluate page hands to the
+next run is read back with the run's own parser, so the two cannot drift."""
+import base64
+import io
+import json
+import re
+import unittest
+import xml.etree.ElementTree as ET
+import zipfile
+
+from tests import pages
+from tests.sandbox import Sandbox
+
+W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+
+
+def run_page(case, page_html, js, **kw):
+    if not pages.browser():
+        case.skipTest("no Edge or Chrome found (set JOBFINDER_BROWSER)")
+    try:
+        out = pages.run(page_html, js, **kw)
+    except pages.Offline as e:
+        case.skipTest(f"a page library could not load from its CDN (offline?): {e}")
+    case.assertNotIn("__error", out, out.get("__error"))
+    return out
+
+
+def setUpModule():
+    global SB
+    SB = Sandbox()
+
+
+def tearDownModule():
+    SB.close()
+
+
+class Dashboard(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        js = r"""
+        const rows = () => T.$$('tbody[data-draw="rolesBody"] tr');
+        const titles = () => rows().map(r => r.cells[0].textContent.trim());
+        await T.until(() => rows().length, 'roles');
+        T.out.lede = T.text('[data-draw="lede"]');
+        T.out.tiles = ['tracked', 'apply', 'referral', 'active'].map(k => T.text(`[data-draw="${k}"]`));
+        T.out.rows = rows().length; T.out.range = T.text('#jd-range');
+        T.out.first = titles()[0];
+        T.out.hidesIgnored = !titles().some(t => t.includes('Ridgeway'));
+        T.set('#jd-status', 'Ignored'); T.out.ignored = titles();
+        T.set('#jd-status', ''); T.set('#jd-rec', 'worth'); T.out.worth = rows().length;
+        T.set('#jd-rec', 'Skip'); T.out.skip = titles();
+        T.set('#jd-rec', '');
+        T.set('#jd-found', 'custom'); T.set('#jd-from', '2026-12-06'); T.set('#jd-to', '2026-12-07');
+        T.out.between = rows().length; T.out.customShown = !T.$('#jd-found-custom').hidden;
+        T.set('#jd-found', '');
+        T.click('th[data-sort="Overall"] .jd-sort');
+        T.out.overallDesc = rows().map(r => +r.cells[2].textContent);
+        T.click('th[data-sort="Overall"] .jd-sort');
+        T.out.overallAsc = rows().map(r => +r.cells[2].textContent);
+        T.out.engine = T.text('[data-draw="mode"]') + ' | ' + T.text('[data-draw="schedule"]');
+        T.out.bars = T.text('[data-draw="bars"]');
+        const cos = () => T.$$('tbody[data-draw="coBody"] tr').map(r => r.cells[0].textContent.trim());
+        T.out.coCount = T.text('#jd-co-count'); T.out.cos = cos();
+        T.set('#jd-co-find', 'north', 'input'); T.out.coFind = cos();
+        T.set('#jd-co-find', '', 'input');
+        T.set('#jd-co-show', ''); T.out.coAll = T.text('#jd-co-count');
+        const btn = T.$$('tbody[data-draw="coBody"] .jd-co-btn').find(b => b.textContent.includes('Fernhill'));
+        T.click(btn);
+        T.out.companyRoles = titles(); T.out.companyChip = T.$('#jd-co-filter').hidden ? '' : T.text('#jd-co-filter-name');
+        T.click('#jd-co-clear'); T.out.afterClear = rows().length;
+        T.out.runs = T.$$('tbody[data-draw="runsBody"] tr').length;
+        T.out.stale = T.$$('tbody[data-draw="runsBody"] tr').map(r => r.textContent).filter(t => t.includes('hours old')).length;
+        T.out.trackerLinks = T.$$('a.jd-tracker-link').map(a => a.textContent.trim());
+        """
+        cls.case = cls("setUp")
+        cls.out = run_page(cls.case, pages.dashboard(), js) if pages.browser() else None
+
+    def setUp(self):
+        if self.out is None:
+            self.skipTest("no Edge or Chrome found")
+
+    def test_headline(self):
+        self.assertEqual(self.out["tiles"], ["10", "6", "2", "4"])
+        self.assertIn("10 roles scored so far, 6 worth applying", self.out["lede"])
+        self.assertIn("Dec 7, 12:10 PM", self.out["lede"])
+
+    def test_roles_grid_defaults(self):
+        self.assertEqual(self.out["rows"], 9, "Ignored roles are hidden until picked")
+        self.assertTrue(self.out["hidesIgnored"])
+        self.assertIn("1 to 9 of 9", self.out["range"])
+        self.assertTrue(self.out["first"].startswith("Director of Product, Money Movement"), "newest, then best score")
+
+    def test_filters(self):
+        self.assertEqual(len(self.out["ignored"]), 1)
+        self.assertIn("Ridgeway", self.out["ignored"][0])
+        self.assertEqual(self.out["worth"], 6)
+        self.assertEqual(len(self.out["skip"]), 1, "the Ignored Skip stays hidden")
+        self.assertTrue(self.out["customShown"])
+        self.assertEqual(self.out["between"], 4)
+
+    def test_sorting(self):
+        self.assertEqual(self.out["overallDesc"], sorted(self.out["overallDesc"], reverse=True))
+        self.assertEqual(self.out["overallAsc"], sorted(self.out["overallAsc"]))
+
+    def test_engine_and_bars(self):
+        self.assertTrue(self.out["engine"].startswith("plan"))
+        self.assertIn("Apply with conditions", self.out["bars"])
+
+    def test_companies(self):
+        self.assertEqual(self.out["coCount"], "10 of 11 companies")
+        self.assertEqual([c.lstrip("★ ").strip() for c in self.out["cos"][:3]],
+                         ["Fernhill Bank", "Northwind Pay", "Sparrow Commerce"], "favorites first")
+        self.assertEqual(len(self.out["coFind"]), 1)
+        self.assertEqual(self.out["coAll"], "11 of 11 companies")
+
+    def test_company_name_shows_its_roles(self):
+        self.assertEqual(len(self.out["companyRoles"]), 1)
+        self.assertIn("Fernhill Bank", self.out["companyRoles"][0])
+        self.assertEqual(self.out["companyChip"], "Fernhill Bank")
+        self.assertEqual(self.out["afterClear"], 9)
+
+    def test_runs_and_links(self):
+        self.assertEqual(self.out["runs"], 5)
+        self.assertEqual(self.out["stale"], 1)
+        self.assertEqual(self.out["trackerLinks"][:2], ["Evaluate a posting ↗", "Open tracker ↗"])
+
+
+class DashboardPaging(unittest.TestCase):
+    def test_pages_of_25(self):
+        data = pages.dash_data()
+        base = data["roles"][1]
+        data["roles"] = [dict(base, Title=f"Senior Product Manager {i:02d}", **{"Dedup Key": f"k{i}"}) for i in range(60)]
+        js = r"""
+        const rows = () => T.$$('tbody[data-draw="rolesBody"] tr').length;
+        await T.until(rows, 'roles');
+        T.out.start = [rows(), T.text('#jd-range')];
+        T.set('#jd-size', '25'); T.out.p1 = [rows(), T.text('#jd-range'), T.$('#jd-prev').disabled];
+        T.click('#jd-next'); T.out.p2 = [rows(), T.text('#jd-range')];
+        T.click('#jd-last'); T.out.p3 = [rows(), T.text('#jd-range'), T.$('#jd-next').disabled];
+        T.set('#jd-size', '0'); T.out.all = [rows(), T.text('#jd-range')];
+        """
+        out = run_page(self, pages.dashboard(data), js)
+        self.assertEqual(out["start"][0], 60)
+        self.assertEqual(out["p1"][0], 25)
+        self.assertIn("1 to 25 of 60", out["p1"][1])
+        self.assertTrue(out["p1"][2])
+        self.assertIn("26 to 50 of 60", out["p2"][1])
+        self.assertEqual(out["p3"][0], 10)
+        self.assertTrue(out["p3"][2])
+        self.assertEqual(out["all"][0], 60)
+
+
+POSTING = ("Northwind Pay is hiring a Director of Product to lead the money movement team. You will own payouts, "
+           "transfers and the platform roadmap, lead 4 product managers, and partner with engineering and risk. "
+           "Remote in the US. Base pay $205,000 to $245,000. Requirements: 8 years in product, 4 leading teams.")
+
+
+def inbox_from(out):
+    """The queue the page handed to the next run, read with the run's own parser."""
+    prompts = [c["args"]["prompt"] for c in out["tools"] if c["tool"] in ("create_trigger", "update_trigger") and "prompt" in c["args"]]
+    assert prompts, "the page never handed the queue to the inbox task"
+    SB.reset()
+    lines = []
+    assert SB.jf.inbox.pull(prompts[-1], log=lines.append) == 0, lines
+    return SB.read_json("out/inbox.json"), lines
+
+
+class EvaluatePage(unittest.TestCase):
+    def test_profile_tracker_queue_and_company_management(self):
+        st = pages.fake_state(evals=[{"ev": pages.evaluation(), "posting": POSTING, "savedAt": "2026-12-07T15:00:00Z",
+                                      "meta": {"company": "Northwind Pay", "title": "Director of Product, Money Movement",
+                                               "location": "Remote (US)", "at": "2026-12-07", "url": ""}}])
+        js = r"""
+        await T.until(() => T.text('#trkState').startsWith('Tracker read'), 'tracker read');
+        T.out.trk = T.text('#trkState'); T.out.profile = T.text('#profileSum'); T.out.docs = T.text('#docList');
+        // Reopen a saved evaluation: tailoring is offered for it (the Dec 8 fix)
+        T.click('#recentBody tr.pick');
+        T.out.rec = T.text('#rec'); T.out.tailorDisabled = T.$('#tailorGo').disabled; T.out.letterDisabled = T.$('#letterGo').disabled;
+        // Add a company: refused link, one already listed, then a new one
+        T.set('#addName', 'Kestrel Labs', 'input'); T.set('#addLink', 'http://jobs.example.com/kestrel', 'input');
+        T.$('#addForm').requestSubmit(); T.out.badLink = T.text('#addState');
+        T.set('#addName', 'northwind pay', 'input'); T.set('#addLink', '', 'input');
+        T.$('#addForm').requestSubmit(); T.out.listed = T.text('#addState');
+        T.set('#addName', 'Cobalt Systems', 'input'); T.$('#addForm').requestSubmit(); T.out.paused = T.text('#addState');
+        T.set('#addName', 'Kestrel Labs', 'input'); T.set('#addLink', 'https://jobs.example.com/kestrel', 'input');
+        T.$('#addForm').requestSubmit();
+        await T.until(() => T.text('#queueState').includes('Handed to the next scheduled run'), 'hand off');
+        // Manage: pause Quillstone, star Brightledger, remove Northwind Pay (two clicks)
+        const act = async (find, a) => { T.set('#manageFind', find, 'input'); T.click(T.$(`#manageBody button[data-act="${a}"]`)); await T.wait(50); };
+        await act('quill', 'pause'); await act('brightl', 'star'); await act('northw', 'arm');
+        T.out.armed = T.text('#manageBody');
+        T.click(T.$('#manageBody button[data-act="remove"]')); await T.wait(50);   // typing again would disarm it
+        T.out.removing = T.text('#manageBody');
+        T.set('#manageFind', 'fernhill', 'input'); T.out.fernhill = T.text('#manageBody');
+        T.click(T.$('#manageBody button[data-act="unstar"]')); await T.wait(50);
+        T.set('#manageFind', 'fernhill', 'input'); T.out.fernhill2 = T.text('#manageBody');
+        T.out.queue = T.text('#queueBody');
+        await T.wait(200);
+        T.out.tools = __calls.tools.filter(c => c.server !== 'Claude Docs');
+        """
+        out = run_page(self, pages.evaluate_page(st), js)
+        self.assertEqual(out["trk"], "Tracker read with 2 roles, 5 companies and 2 roles you worked.")
+        self.assertIn("3 documents", out["profile"])
+        self.assertIn("background.txt", out["docs"])
+        self.assertEqual(out["rec"], "Apply")
+        self.assertFalse(out["tailorDisabled"], "a reopened evaluation can be tailored")
+        self.assertFalse(out["letterDisabled"])
+        self.assertIn("must start with https://", out["badLink"])
+        self.assertEqual(out["listed"], "Northwind Pay is already on your company list and its postings are searched.")
+        self.assertIn("Searched is off", out["paused"])
+        self.assertIn("Confirm remove", out["armed"])
+        self.assertIn("Will be removed by the next search", out["removing"])
+        self.assertIn("Keep it", out["removing"])
+        self.assertIn("Favorite", out["fernhill"])
+        self.assertIn("Unstar", out["fernhill"])
+        self.assertIn("waiting for the next search", out["fernhill2"])
+        tools = [c["tool"] for c in out["tools"]]
+        self.assertEqual(tools[:2], ["create_trigger", "update_trigger"], "the inbox task is made once, then disabled")
+        self.assertEqual(out["tools"][1]["args"]["enabled"], False)
+        self.assertNotIn("create_trigger", tools[2:])
+        box, _ = inbox_from(out)
+        self.assertEqual(box["companies"], [{"name": "Kestrel Labs", "link": "https://jobs.example.com/kestrel"}])
+        self.assertEqual(sorted((c["name"], c["action"]) for c in box["changes"]),
+                         [("Brightledger", "star"), ("Fernhill Bank", "unstar"), ("Northwind Pay", "remove"),
+                          ("Quillstone", "pause")])
+
+    def test_duplicate_check_then_a_fresh_evaluation(self):
+        ev = dict(pages.evaluation("Brightledger", "Director of Product, Lending", "apply_with_conditions"),
+                  posting={"company": "Brightledger", "title": "Director of Product, Lending", "location": "Remote (US)",
+                           "work_setup": "Remote", "salary": "$200,000 to $240,000", "posted": "2026-12-06"})
+        st = pages.fake_state(replies={"score": "Here it is:\n```json\n" + json.dumps(ev) + "\n```"})
+        js = r"""
+        await T.until(() => T.text('#trkState').startsWith('Tracker read'), 'tracker read');
+        const score = (co, ti, text) => { T.set('#company', co, 'input'); T.set('#title', ti, 'input'); T.set('#posting', text, 'input'); T.$('#form').requestSubmit(); };
+        score('Northwind Pay', 'Director of Product, Money Movement', 'Same posting again. '.repeat(20));
+        await T.until(() => !T.$('#dup').classList.contains('hidden'), 'duplicate notice');
+        T.out.dup = T.text('#dupText'); T.out.calls0 = __calls.sample.length;
+        score('', '', 'Brightledger is hiring a Director of Product for lending. '.repeat(8));
+        await T.until(() => T.text('#status') === 'Done.', 'scoring');
+        T.out.rec = T.text('#rec'); T.out.nums = T.text('#nums'); T.out.track = T.text('#trackText');
+        T.out.co = T.text('#coText'); T.out.recent = T.$$('#recentBody tr.pick').length;
+        T.out.calls1 = __calls.sample.length;
+        await T.until(() => T.text('#queueState').includes('Handed'), 'hand off');
+        score('', '', 'Brightledger is hiring a Director of Product for lending. '.repeat(8));
+        T.set('#company', 'Brightledger', 'input'); T.set('#title', 'Director of Product, Lending', 'input'); T.$('#form').requestSubmit();
+        await T.until(() => !T.$('#dup').classList.contains('hidden'), 'queued duplicate');
+        T.out.dupQueued = T.text('#dupText');
+        T.out.tools = __calls.tools.filter(c => c.server !== 'Claude Docs');
+        """
+        out = run_page(self, pages.evaluate_page(st), js)
+        self.assertEqual(out["dup"], "This role is already in your tracker, row 2: Applied, Apply, overall 8.6, cold 6.8.")
+        self.assertEqual(out["calls0"], 0, "a duplicate costs no scoring call")
+        self.assertEqual(out["rec"], "Apply with conditions")
+        self.assertIn("8.6", out["nums"])
+        self.assertEqual(out["track"], "Queued for your tracker. The next scheduled search adds it with Status Reviewing.")
+        self.assertIn("Brightledger is already on your company list", out["co"])
+        self.assertEqual(out["recent"], 1)
+        self.assertEqual(out["calls1"], 1)
+        self.assertTrue(out["dupQueued"].startswith("This role is already waiting for the next run"))
+        box, _ = inbox_from(out)
+        [role] = box["roles"]
+        self.assertEqual(role["key"], SB.jf.filters.dedup_key("Brightledger", "Director of Product, Lending", "Remote (US)"),
+                         "the page and the runs build the same dedup key")
+        self.assertEqual((role["cold"], role["recommendation"], role["status"]), (6.8, "apply_with_conditions", "Reviewing"))
+        rows = SB.jf.inbox.role_rows(SB.jf.pipeline.now_local())
+        self.assertEqual(rows[0]["Salary"], "$200,000 to $240,000")
+
+    def test_tailored_resume_and_cover_letter_word_files(self):
+        tailor = {"summary": "Leads with payments.", "edits": [
+            {"p": 3, "find": "Product leader", "replace": "Payments product leader", "why": "lead with payments"},
+            {"p": 4, "find": "4,000 merchants", "replace": "9,000 merchants", "why": "bigger"},      # a new number: held
+            {"p": 5, "delete": True, "why": "off target"},
+            {"p": 2, "find": "not in this paragraph", "replace": "x", "why": "bad find"}]}
+        letter = {"contact": [0, 1], "greeting": "Dear Hiring Team,", "closing": "Sincerely,", "signature": "Alex Rivera",
+                  "paragraphs": ["I lead payments product teams and would like to lead money movement at Northwind Pay.",
+                                 "I launched instant payouts used by 4,000 merchants. I grew revenue 300% in a year.",
+                                 "I would welcome a conversation."]}
+        st = pages.fake_state(replies={"tailor": json.dumps(tailor), "letter": json.dumps(letter)},
+                              evals=[{"ev": pages.evaluation(), "posting": POSTING, "savedAt": "2026-12-07T15:00:00Z",
+                                      "meta": {"company": "Northwind Pay", "title": "Director of Product, Money Movement",
+                                               "location": "Remote (US)", "at": "2026-12-07", "url": ""}}])
+        js = r"""
+        await T.until(() => T.$('#recentBody tr.pick'), 'recent');
+        T.click('#recentBody tr.pick');
+        await T.until(() => !T.$('#tailorGo').disabled, 'tailor offered');
+        T.click('#tailorGo');
+        await T.until(() => /tracked change|failed|No edits|could not/i.test(T.text('#tailorState')), 'tailoring');
+        T.out.tailorState = T.text('#tailorState'); T.out.tailorList = T.$$('#tailorList li').map(li => li.textContent.replace(/\s+/g, ' '));
+        await T.until(() => !T.$('#letterGo').disabled, 'letter offered');
+        T.click('#letterGo');
+        await T.until(() => /Letter written|failed|no letter/i.test(T.text('#letterState')), 'letter');
+        T.out.letterState = T.text('#letterState'); T.out.letterText = T.$('#letterPreview').textContent;
+        await T.until(() => __calls.saved.length >= 2, 'downloads');
+        T.out.saved = __calls.saved;
+        """
+        out = run_page(self, pages.evaluate_page(st), js)
+        self.assertTrue(out["tailorState"].startswith("2 tracked changes made."), out["tailorState"])
+        notes = " ".join(out["tailorList"])
+        self.assertIn("Not made, because adds 9,000", notes)
+        self.assertIn("not found in that paragraph", notes)
+        names = [s["filename"] for s in out["saved"]]
+        self.assertEqual(names, ["Resume - Northwind Pay - Director of Product, Money Movement.docx",
+                                 "Cover letter - Northwind Pay - Director of Product, Money Movement.docx"])
+
+        # The tracked changes: accepting them gives the tailored text, rejecting gives the original back
+        doc = self.document(out["saved"][0]["b64"])
+        ins, dels = doc.findall(f".//{W}ins"), doc.findall(f".//{W}del")
+        self.assertTrue(ins and dels)
+        for m in ins + dels:
+            self.assertEqual(m.get(f"{W}author"), "Job Finder")
+        accepted = self.paragraphs(doc, accept=True)
+        rejected = self.paragraphs(doc, accept=False)
+        self.assertEqual(rejected, ["Alex Rivera", "alex.rivera@example.com | Denver, CO", "Summary",
+                                    "Product leader with 12 years in payments, leading teams of 6 product managers.",
+                                    "Launched instant payouts used by 4,000 merchants.", "Owned the card issuing roadmap."])
+        self.assertEqual(accepted[3], "Payments product leader with 12 years in payments, leading teams of 6 product managers.")
+        self.assertEqual(accepted[4], "Launched instant payouts used by 4,000 merchants.", "the new number was refused")
+        self.assertEqual(accepted[5], "", "the cut bullet is deleted text")
+        first = doc.findall(f".//{W}p")[0].find(f".//{W}rPr/{W}b")
+        self.assertIsNotNone(first, "run formatting kept")
+
+        # The cover letter: contact block copied, sentence with a new number dropped
+        self.assertIn("1 sentence was left out", out["letterState"])
+        self.assertNotIn("300%", out["letterText"])
+        self.assertIn("Dear Hiring Team,", out["letterText"])
+        letter_doc = self.document(out["saved"][1]["b64"])
+        lp = [p for p in self.paragraphs(letter_doc, accept=True) if p]
+        self.assertEqual(lp[:2], ["Alex Rivera", "alex.rivera@example.com | Denver, CO"])
+        self.assertIn("Northwind Pay", lp)
+        self.assertIn("I launched instant payouts used by 4,000 merchants.", lp)
+        self.assertEqual(lp[-2:], ["Sincerely,", "Alex Rivera"])
+        self.assertIsNotNone(letter_doc.find(f".//{W}sectPr"), "page setup kept")
+
+    @staticmethod
+    def document(b64):
+        z = zipfile.ZipFile(io.BytesIO(base64.b64decode(b64)))
+        names = set(z.namelist())
+        assert {"[Content_Types].xml", "_rels/.rels", "word/document.xml"} <= names, names
+        return ET.fromstring(z.read("word/document.xml"))
+
+    @staticmethod
+    def paragraphs(doc, accept):
+        out = []
+        for p in doc.iter(f"{W}p"):
+            parts = []
+            for el in p.iter():
+                if el.tag == f"{W}t":
+                    parts.append(("t", el.text or ""))
+                elif el.tag == f"{W}delText":
+                    parts.append(("d", el.text or ""))
+            # w:t inside w:ins counts only when accepted; w:delText only when rejected
+            ins_texts = {id(t) for i in p.iter(f"{W}ins") for t in i.iter(f"{W}t")}
+            text = ""
+            for el in p.iter():
+                if el.tag == f"{W}t":
+                    if id(el) in ins_texts and not accept:
+                        continue
+                    text += el.text or ""
+                elif el.tag == f"{W}delText" and not accept:
+                    text += el.text or ""
+            out.append(re.sub(r"\s+", " ", text).strip())
+        return out
+
+
+if __name__ == "__main__":
+    unittest.main()
