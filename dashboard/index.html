@@ -69,6 +69,17 @@
   .jd-read[data-kind="Failing"] { color: var(--color-bad); }
   .jd-read[data-kind="No"], .jd-read[data-kind="Checking"] { color: var(--color-fg-muted); }
   .jd-date { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+  .jd [hidden] { display: none !important; }
+  /* Roles list: a scrolling box with a sticky heading row, paged below */
+  .jd-roll { max-height: min(70vh, 860px); overflow: auto; }
+  .jd-roll thead th { position: sticky; top: 0; z-index: 1; box-shadow: inset 0 -1px 0 var(--color-border-line); }
+  .jd-pager { display: flex; flex-wrap: wrap; gap: var(--cds-gap-sm) var(--cds-gap-md); align-items: center; justify-content: space-between; }
+  .jd-pager label { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); display: flex; gap: var(--cds-gap-xs); align-items: center; }
+  .jd-pager-btns { display: flex; flex-wrap: wrap; gap: var(--cds-gap-xs); }
+  .jd-page-btn { font: inherit; font-size: var(--cds-font-size-caption); min-height: 32px; padding: 0 var(--cds-pad-md); border: 1px solid var(--color-border-line); border-radius: 6px; background: var(--color-panel); color: var(--color-fg); cursor: pointer; }
+  .jd-page-btn:hover:not(:disabled) { border-color: var(--color-fg-muted); }
+  .jd-page-btn:disabled { opacity: .45; cursor: default; }
+  .jd-page-btn:focus-visible { outline: 2px solid var(--color-fg-muted); outline-offset: 2px; }
 </style>
 
 <div class="jd">
@@ -108,7 +119,7 @@
 
   <section class="jd-section" id="roles">
     <h2>Roles</h2>
-    <p class="jd-sub">Newest first, then highest score. Click a heading to sort, again to reverse; drag a heading's right edge to resize. Set Status and My Notes in the <a href="YOUR_TRACKER_URL" target="_blank" rel="noopener">tracker</a>; this page reads it live. Roles still New 72 hours after they were found are marked Ignored and hidden here; pick Ignored under Status to see them.</p>
+    <p class="jd-sub">Newest first, then highest score. Click a heading to sort, again to reverse; drag a heading's right edge to resize. Set Status and My Notes in the <a href="YOUR_TRACKER_URL" target="_blank" rel="noopener">tracker</a>; this page reads it live. Roles still New 72 hours after they were found are marked Ignored and hidden here; pick Ignored under Status to see them. The list scrolls in its own box, 100 roles a page unless you pick another size under Rows per page.</p>
     <div class="jd-controls">
       <label for="jd-rec">Recommendation
         <select class="dash-select" id="jd-rec">
@@ -135,9 +146,24 @@
           <option value="Ignored">Ignored</option>
         </select>
       </label>
+      <label for="jd-found">Found
+        <select class="dash-select" id="jd-found">
+          <option value="">Any time</option>
+          <option value="today">Today</option>
+          <option value="2">Last 2 days</option>
+          <option value="7">Last 7 days</option>
+          <option value="14">Last 14 days</option>
+          <option value="30">Last 30 days</option>
+          <option value="custom">Between dates</option>
+        </select>
+      </label>
+      <span class="jd-controls" id="jd-found-custom" hidden>
+        <label for="jd-from">From <input class="jd-input" id="jd-from" type="date"></label>
+        <label for="jd-to">To <input class="jd-input" id="jd-to" type="date"></label>
+      </span>
       <span class="jd-sub" id="jd-co-filter" hidden>Only <strong id="jd-co-filter-name"></strong> <button type="button" class="jd-co-btn" id="jd-co-clear">Show all companies</button></span>
     </div>
-    <div class="jd-scroll">
+    <div class="jd-scroll jd-roll" id="jd-roll">
       <table class="jd-table jd-grid-table" data-source="roles" data-row-key="Dedup Key">
         <thead>
           <tr>
@@ -156,6 +182,24 @@
         </thead>
         <tbody data-draw="rolesBody"></tbody>
       </table>
+    </div>
+    <div class="jd-pager" id="jd-pager">
+      <label for="jd-size">Rows per page
+        <select class="dash-select" id="jd-size">
+          <option value="25">25</option>
+          <option value="50">50</option>
+          <option value="100" selected>100</option>
+          <option value="250">250</option>
+          <option value="0">All</option>
+        </select>
+      </label>
+      <span class="jd-sub" id="jd-range" aria-live="polite"></span>
+      <span class="jd-pager-btns">
+        <button type="button" class="jd-page-btn" id="jd-first">First</button>
+        <button type="button" class="jd-page-btn" id="jd-prev">Previous</button>
+        <button type="button" class="jd-page-btn" id="jd-next">Next</button>
+        <button type="button" class="jd-page-btn" id="jd-last">Last</button>
+      </span>
     </div>
   </section>
 
@@ -188,7 +232,7 @@
 
   <section class="jd-section" id="companies">
     <h2>Companies</h2>
-    <p class="jd-sub">Who each search covers, from the Companies tab of the <a href="YOUR_TRACKER_URL" target="_blank" rel="noopener">tracker</a>, favorites first. Add, uncheck or star companies there. Click a company to see its roles.</p>
+    <p class="jd-sub">Who each search covers, from the Companies tab of the <a href="YOUR_TRACKER_URL" target="_blank" rel="noopener">tracker</a>, favorites first. Add or manage companies opens the Evaluate a Posting page, where you can add a company by name or careers link, or star, pause, resume or remove one. The next search makes the change in the tracker; pauses and removals count in that same search. What a lookup found shows here under Readable and Run note. Click a company to see its roles.</p>
     <div class="jd-controls">
       <label for="jd-co-show">Show
         <select class="dash-select" id="jd-co-show">
@@ -201,8 +245,8 @@
       <label for="jd-co-find">Find
         <input class="jd-input" id="jd-co-find" type="search" placeholder="Company name" autocomplete="off">
       </label>
-      <span class="jd-sub" id="jd-co-count"></span>
-      <a class="jd-tracker-link" href="YOUR_TRACKER_URL" target="_blank" rel="noopener">Add a company <span aria-hidden="true">&#8599;</span></a>
+      <span class="jd-sub" id="jd-co-count" data-draw="coCount"></span>
+      <a class="jd-tracker-link" href="YOUR_EVALUATOR_URL" target="_blank" rel="noopener" title="Opens the Evaluate a Posting page, where companies are added and managed">Add or manage companies <span aria-hidden="true">&#8599;</span></a>
     </div>
     <div class="jd-scroll jd-scroll-tall">
       <table class="jd-table" data-source="companies" data-row-key="Company">
@@ -247,9 +291,53 @@
 
 <script>
   // The tracker Sheet's tabs arrive as readCells answers; read.sheet turns them into rows.
-  dash.loader('roles', { description: 'Rows of the Roles tab, first row as column names', fn: ({ answer, read }) => read.sheet(answer) });
+  // Roles and Companies are too large for one answer from the Sheet, so their first
+  // read takes the first rows and the loader reads on, a part at a time, until a part is empty.
+  dash.loader('roles', {
+    description: 'Rows of the Roles tab, first row as column names, read 150 rows at a time until a part comes back empty',
+    fn: async ({ answer, call, args, read }) => {
+      const size = 150, last = 6000;
+      const rowsOf = (a) => (a && a.value && a.value.rows) || (a && a.rows) || {};
+      const filled = (r) => Array.isArray(r) && r.some((c) => c !== null && c !== '');
+      const m = /^([A-Z]+)(\d+):([A-Z]+)(\d+)$/.exec(args.payload.range);
+      const all = { ...rowsOf(answer) };
+      let end = +m[4], truncated = false;
+      while (true) {
+        if (end >= last) { truncated = true; break; }
+        const a = await call('read', { ...args, payload: { ...args.payload, range: `${m[1]}${end + 1}:${m[3]}${end + size}` } });
+        if (a && a.verdict === 'deny') throw new Error('Claude Sheets said: ' + (a.detail || a.reason));
+        const got = rowsOf(a);
+        end += size;
+        if (!Object.values(got).some(filled)) break;
+        Object.assign(all, got);
+      }
+      const out = await read.sheet({ ...answer, value: { ...(answer.value || {}), range: `${m[1]}1:${m[3]}${end}`, rows: all } });
+      return { ...out, truncated: out.truncated || truncated };
+    },
+  });
   dash.loader('runs', { description: 'Rows of the Run Log tab, first row as column names', fn: ({ answer, read }) => read.sheet(answer) });
-  dash.loader('companies', { description: 'Rows of the Companies tab, first row as column names', fn: ({ answer, read }) => read.sheet(answer) });
+  dash.loader('companies', {
+    description: 'Rows of the Companies tab, first row as column names, read 500 rows at a time until a part comes back empty',
+    fn: async ({ answer, call, args, read }) => {
+      const size = 500, last = 10000;
+      const rowsOf = (a) => (a && a.value && a.value.rows) || (a && a.rows) || {};
+      const filled = (r) => Array.isArray(r) && r.some((c) => c !== null && c !== '');
+      const m = /^([A-Z]+)(\d+):([A-Z]+)(\d+)$/.exec(args.payload.range);
+      const all = { ...rowsOf(answer) };
+      let end = +m[4], truncated = false;
+      while (true) {
+        if (end >= last) { truncated = true; break; }
+        const a = await call('read', { ...args, payload: { ...args.payload, range: `${m[1]}${end + 1}:${m[3]}${end + size}` } });
+        if (a && a.verdict === 'deny') throw new Error('Claude Sheets said: ' + (a.detail || a.reason));
+        const got = rowsOf(a);
+        end += size;
+        if (!Object.values(got).some(filled)) break;
+        Object.assign(all, got);
+      }
+      const out = await read.sheet({ ...answer, value: { ...(answer.value || {}), range: `${m[1]}1:${m[3]}${end}`, rows: all } });
+      return { ...out, truncated: out.truncated || truncated };
+    },
+  });
   dash.loader('settings', { description: 'Rows of the Settings tab, first row as column names', fn: ({ answer, read }) => read.sheet(answer) });
 
   dash.calc('summary', {
@@ -278,7 +366,7 @@
     })),
   });
 
-  window.jdFilter = { rec: '', status: '', company: '' };
+  window.jdFilter = { rec: '', status: '', company: '', found: '', from: '', to: '' };
   // A company name in the Companies table jumps here with only that company's roles
   window.jdShowCompany = (name) => {
     window.jdFilter.company = name;
@@ -289,6 +377,35 @@
   document.querySelectorAll('#jd-co-clear').forEach((el) => el.addEventListener('click', () => { window.jdFilter.company = ''; dash.draw('rolesBody'); }));
   document.querySelectorAll('#jd-rec').forEach((el) => el.addEventListener('change', () => { window.jdFilter.rec = el.value; dash.draw('rolesBody'); }));
   document.querySelectorAll('#jd-status').forEach((el) => el.addEventListener('change', () => { window.jdFilter.status = el.value; dash.draw('rolesBody'); }));
+  // Found: a window counted back from today, or a range of dates
+  document.querySelectorAll('#jd-found').forEach((el) => el.addEventListener('change', () => {
+    window.jdFilter.found = el.value;
+    document.querySelectorAll('#jd-found-custom').forEach((c) => { c.hidden = el.value !== 'custom'; });
+    dash.draw('rolesBody');
+  }));
+  for (const k of ['from', 'to']) document.querySelectorAll('#jd-' + k).forEach((el) => el.addEventListener('change', () => { window.jdFilter[k] = el.value; dash.draw('rolesBody'); }));
+
+  // Paging: 100 rows a page unless another size was picked (remembered in this browser)
+  window.jdPage = { size: 100, page: 0, sig: '' };
+  try { const v = localStorage.getItem('jd-page-size'); if (['25', '50', '100', '250', '0'].includes(v)) window.jdPage.size = +v; } catch (e) { /* no storage */ }
+  document.querySelectorAll('#jd-size').forEach((el) => {
+    el.value = String(window.jdPage.size);
+    el.addEventListener('change', () => {
+      window.jdPage.size = +el.value;
+      window.jdPage.page = 0;
+      try { localStorage.setItem('jd-page-size', el.value); } catch (e) { /* no storage */ }
+      dash.draw('rolesBody');
+    });
+  });
+  const jdGo = (to) => () => {
+    window.jdPage.page = to(window.jdPage.page);
+    dash.draw('rolesBody');
+    document.querySelectorAll('#jd-roll').forEach((r) => { r.scrollTop = 0; });
+  };
+  document.querySelectorAll('#jd-first').forEach((b) => b.addEventListener('click', jdGo(() => 0)));
+  document.querySelectorAll('#jd-prev').forEach((b) => b.addEventListener('click', jdGo((p) => Math.max(0, p - 1))));
+  document.querySelectorAll('#jd-next').forEach((b) => b.addEventListener('click', jdGo((p) => p + 1)));
+  document.querySelectorAll('#jd-last').forEach((b) => b.addEventListener('click', jdGo(() => Infinity)));
 
   // Sorting: newest first, then highest Overall, until a heading is clicked.
   // A click sorts by that column; clicking it again reverses the order.
@@ -341,16 +458,40 @@
     el.textContent = text;
   });
 
+  // Date Found as YYYY-MM-DD, whether the Sheet gives a date, an ISO text or m/d/yyyy
+  const jdDay = (v) => {
+    if (v && typeof v === 'object') v = v.date || v.dateTime || v.value || v.shown || '';
+    const s = String(v || '').replace(/^'/, '').trim();
+    let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+    if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+    m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s);
+    return m ? `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}` : '';
+  };
+  const jdIso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  // The line under the roles list: which rows show, and the page buttons
+  const jdPager = (start, count, total, page, pages) => {
+    document.querySelectorAll('#jd-range').forEach((el) => {
+      el.textContent = total ? `Showing ${start + 1} to ${start + count} of ${total} roles` + (pages > 1 ? `, page ${page + 1} of ${pages}` : '') : '';
+    });
+    const set = (id, off) => document.querySelectorAll('#' + id).forEach((b) => { b.disabled = off; });
+    set('jd-first', page <= 0); set('jd-prev', page <= 0);
+    set('jd-next', page >= pages - 1); set('jd-last', page >= pages - 1);
+  };
+
   dash.draw('rolesBody', (tbody) => {
     const d = dash.data('roles');
     tbody.replaceChildren();
-    const msg = (t) => { const tr = tbody.insertRow(); const td = tr.insertCell(); td.colSpan = 11; td.className = 'jd-empty'; td.textContent = t; };
+    const msg = (t) => { const tr = tbody.insertRow(); const td = tr.insertCell(); td.colSpan = 11; td.className = 'jd-empty'; td.textContent = t; jdPager(0, 0, 0, 0, 1); };
     if (d.status === 'loading') { msg('Loading roles from the tracker Sheet.'); return; }
     if (d.status === 'error') { msg('The Roles tab could not be read.'); return; }
     if (d.status !== 'ok') { msg('Waiting for access to the tracker Sheet.'); return; }
     const f = window.jdFilter || { rec: '', status: '', company: '' };
     const chip = document.getElementById('jd-co-filter');
     if (chip) { chip.hidden = !f.company; const nm = document.getElementById('jd-co-filter-name'); if (nm) nm.textContent = f.company || ''; }
+    // Found: today and the days before it, or the From and To dates (either may be blank)
+    let lo = '', hi = '';
+    if (f.found === 'custom') { lo = f.from || ''; hi = f.to || ''; if (lo && hi && lo > hi) [lo, hi] = [hi, lo]; }
+    else if (f.found) { const day = new Date(); day.setDate(day.getDate() - (f.found === 'today' ? 0 : (+f.found - 1))); lo = jdIso(day); }
     const rows = d.data.filter((r) => {
       const rec = jdText(r['Recommendation']);
       if (f.rec === 'worth' && !(rec === 'Apply' || rec === 'Apply with conditions')) return false;
@@ -359,6 +500,7 @@
       if (f.status && st !== f.status) return false;
       if (!f.status && st === 'Ignored') return false;   // Ignored roles show only when picked
       if (f.company && jdText(r['Company']).toLowerCase() !== f.company.toLowerCase()) return false;
+      if (lo || hi) { const day = jdDay(r['Date Found']); if (!day || (lo && day < lo) || (hi && day > hi)) return false; }
       return true;
     });
     if (!d.data.length) { msg('No roles yet. The next scheduled search adds them here.'); return; }
@@ -391,7 +533,17 @@
       if (c) return c;
       return cmp(val(b, 'Date Found'), val(a, 'Date Found')) || cmp(jdNum(b['Overall']), jdNum(a['Overall']));
     });
-    for (const r of sorted) {
+    // One page of the sorted list; a new filter or sort starts again at page 1
+    const pg = window.jdPage || (window.jdPage = { size: 100, page: 0, sig: '' });
+    const sig = JSON.stringify([f, s]);
+    if (pg.sig !== sig) { pg.page = 0; pg.sig = sig; }
+    const size = pg.size > 0 ? pg.size : sorted.length;
+    const pages = Math.max(1, Math.ceil(sorted.length / size));
+    pg.page = Math.min(Math.max(0, pg.page), pages - 1);
+    const start = pg.page * size;
+    const shown = sorted.slice(start, start + size);
+    jdPager(start, shown.length, sorted.length, pg.page, pages);
+    for (const r of shown) {
       const tr = tbody.insertRow();
       tr.dataset.key = encodeURIComponent(jdText(r['Dedup Key']));
       const role = tr.insertCell(); role.className = 'jd-role';
@@ -468,18 +620,13 @@
 
   // Companies: who is searched, favorites first, then by name
   window.jdCo = { show: 'searched', find: '' };
-  document.querySelectorAll('#jd-co-show').forEach((el) => el.addEventListener('change', () => { window.jdCo.show = el.value; dash.draw('coBody'); }));
-  document.querySelectorAll('#jd-co-find').forEach((el) => el.addEventListener('input', () => { window.jdCo.find = el.value; dash.draw('coBody'); }));
+  document.querySelectorAll('#jd-co-show').forEach((el) => el.addEventListener('change', () => { window.jdCo.show = el.value; dash.draw('coBody'); dash.draw('coCount'); }));
+  document.querySelectorAll('#jd-co-find').forEach((el) => el.addEventListener('input', () => { window.jdCo.find = el.value; dash.draw('coBody'); dash.draw('coCount'); }));
   const jdBool = (v) => v === true || /^true$/i.test(jdText(v));
   const jdSearched = (v) => v !== false && !/^(false|no|0)$/i.test(jdText(v));   // a blank box counts as searched
-  dash.draw('coBody', (tbody) => {
-    const d = dash.data('companies');
-    const count = document.getElementById('jd-co-count');
-    tbody.replaceChildren();
-    const msg = (t) => { const tr = tbody.insertRow(); const td = tr.insertCell(); td.colSpan = 6; td.className = 'jd-empty'; td.textContent = t; };
-    if (d.status === 'loading') { msg('Loading the Companies tab.'); return; }
-    if (d.status !== 'ok') { msg('The Companies tab could not be read.'); return; }
-    const all = d.data.filter((r) => jdText(r['Company']));
+  // The companies the Show and Find controls pick, favorites first, then by name
+  const jdCoPick = (data) => {
+    const all = data.filter((r) => jdText(r['Company']));
     const f = window.jdCo || { show: 'searched', find: '' };
     const q = f.find.trim().toLowerCase();
     const rows = all.filter((r) => {
@@ -490,7 +637,21 @@
       if (q && !jdText(r['Company']).toLowerCase().includes(q)) return false;
       return true;
     }).sort((a, b) => (jdBool(b['Favorite']) - jdBool(a['Favorite'])) || jdText(a['Company']).localeCompare(jdText(b['Company'])));
-    if (count) count.textContent = `${rows.length} of ${all.length} companies`;
+    return { all, rows };
+  };
+  dash.draw('coCount', (el) => {
+    const d = dash.data('companies');
+    if (d.status !== 'ok') { el.textContent = ''; return; }
+    const { all, rows } = jdCoPick(d.data);
+    el.textContent = `${rows.length} of ${all.length} companies`;
+  });
+  dash.draw('coBody', (tbody) => {
+    const d = dash.data('companies');
+    tbody.replaceChildren();
+    const msg = (t) => { const tr = tbody.insertRow(); const td = tr.insertCell(); td.colSpan = 6; td.className = 'jd-empty'; td.textContent = t; };
+    if (d.status === 'loading') { msg('Loading the Companies tab.'); return; }
+    if (d.status !== 'ok') { msg('The Companies tab could not be read.'); return; }
+    const { rows } = jdCoPick(d.data);
     if (!rows.length) { msg('No companies match.'); return; }
     for (const r of rows) {
       const tr = tbody.insertRow();
@@ -498,7 +659,7 @@
       const name = tr.insertCell();
       if (jdBool(r['Favorite'])) { const s = document.createElement('span'); s.className = 'jd-star'; s.textContent = '★'; s.title = 'Favorite'; name.append(s); }
       const nb = document.createElement('button'); nb.type = 'button'; nb.className = 'jd-co-btn'; nb.textContent = jdText(r['Company']);
-      nb.title = 'Show this company's roles'; nb.addEventListener('click', () => window.jdShowCompany(jdText(r['Company'])));
+      nb.title = "Show this company's roles"; nb.addEventListener('click', () => window.jdShowCompany(jdText(r['Company'])));
       name.append(nb);
       tr.insertCell().textContent = jdSearched(r['Searched']) ? 'Yes' : 'No';
       tr.insertCell().textContent = jdText(r['ATS']);

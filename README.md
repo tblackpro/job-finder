@@ -3,7 +3,9 @@
 An AI assisted job search assistant. It reads open roles straight from
 employers' own job systems, screens them against a job seeker's hard
 requirements, and has Claude score the survivors with the same rubric a person
-would use by hand. Results land in a tracker and a live dashboard.
+would use by hand. Results land in a tracker and a live dashboard, and a
+companion page scores any pasted posting and writes a tailored resume and cover
+letter for one role on request.
 
 I built it with Claude Code as a working tool for my own senior product search
 and as a hands on product build. This public version runs on a fictional
@@ -32,6 +34,14 @@ and runs that failed whenever the computer went to sleep.
    company to search it or pause it, type a new name to have its job system
    looked up, and star favorites. A company that fails 5 searches in a row is
    paused and marked, so a broken feed never fails silently.
+6. **Scores any pasted posting** on a companion page with the same rubric,
+   catches roles already tracked, and queues new ones for the next run.
+7. **Writes a tailored resume and a cover letter for one role** when asked, as
+   Word files. Resume edits arrive as tracked changes to accept or reject, and
+   both use only experience the profile confirms.
+8. **Manages the company list from that page too.** Add a company by name or
+   careers link, star it, pause or resume it, or remove it; the next search
+   applies the change.
 
 ## Features
 
@@ -45,8 +55,9 @@ and runs that failed whenever the computer went to sleep.
   background task on a home PC reads Workday companies before each cloud run.
 - **A lookback window per company.** A company that failed or was skipped catches
   up on its next run, so no posting is lost.
-- **A careful first search.** A newly added company looks back 30 days, narrowed
-  automatically if that would flood the run.
+- **A careful first search.** A newly added company's first search takes every
+  open role, however long ago it was posted, and falls back to a 30 day window
+  narrowed automatically if that would flood the run.
 - **Works within each site's limits.** Requests identify themselves honestly. A
   site that refuses automated access is left out, not worked around.
 
@@ -67,8 +78,6 @@ and runs that failed whenever the computer went to sleep.
 - **Two evaluator modes behind one switch.** Plan mode scores inside a Claude
   session on an existing subscription. API mode runs fully unattended through
   the Claude API.
-- **Paste a posting into Claude** and it is scored the same way as a scheduled
-  run's roles.
 
 ### Tracker
 - **A spreadsheet the job seeker owns.** Each run adds new roles at the top.
@@ -77,6 +86,10 @@ and runs that failed whenever the computer went to sleep.
   Rejected or Passed join the application history, so reposts are skipped.
 - **Unread roles are cleared automatically.** A role still New 72 hours after it
   was found is marked Ignored and drops out of view, and it stays in the tracker.
+- **Old roles move to an archive.** Once a day, roles marked Ignored, Passed,
+  Rejected or Closed and found more than 30 days ago move whole to a Roles
+  Archive tab, status and notes included, so the working list stays short.
+  They still count as worked through.
 - **The company list lives in the spreadsheet.** Check or uncheck a company to
   search or pause it, type a new name to have its job system looked up, and star
   favorites.
@@ -87,12 +100,47 @@ and runs that failed whenever the computer went to sleep.
 
 ### Dashboard
 - **A live view of the tracker.** Headline counts, then a sortable and resizable
-  grid of roles with filters by recommendation and status.
+  grid of roles with filters by recommendation, status and date found, in its
+  own scrolling box with 100 roles a page (adjustable).
 - **A Companies view.** Each company's job system, whether it can be read, when it
   was last searched and any run note, with favorites first, a filter and a name
   search.
 - **Run history and health.** Each search's postings read, roles added, missed
   sources and Workday refresh status.
+- **One click to a company's roles.** A company name in the Companies view
+  filters the roles grid to that company.
+
+### Evaluate a Posting page
+- **Paste any posting and Claude scores it** with the same rubric and profile
+  as a scheduled run, so the scores compare.
+- **Duplicates caught before scoring.** A role already in the tracker or already
+  waiting for the next run is flagged first, which saves a scoring call.
+- **Queue a role for the tracker.** A scored role, and its company if it is not
+  searched yet, waits on the page and the next run adds it.
+- **A profile built from separate documents.** Upload a resume, background,
+  notes, filters and history as Word, PDF or text, each tagged by kind. A
+  "What to add" guide shows fictional samples of each, and any saved document
+  opens to show the text scoring reads.
+- **Recent evaluations stay on the page.** A click reopens one with its scores
+  and summary.
+- **A tailored resume for one role, on demand.** One click asks Claude to aim
+  the base Word resume at that role. Every edit comes back as a Word tracked
+  change to accept or reject, uses only experience the profile confirms, and
+  any edit that adds a number the profile lacks is left out. The base resume
+  itself is never changed.
+- **A cover letter for one role, on demand.** A Word file in the resume's own
+  fonts and page setup, with its contact block, written only from confirmed
+  experience. Any sentence with a number the profile lacks is dropped.
+- **Clear file rules.** Profile documents can be Word (.docx), PDF or text. The
+  base resume for tailoring and letters must be a Word .docx, since a PDF
+  cannot be edited that way.
+- **Add a company in one step.** Give a company name, and a careers or job board
+  link if there is one. The next search looks up its job feed, adds it to the
+  list and shows what it found under Readable and Run note. The dashboard links
+  here.
+- **Manage companies without the spreadsheet.** Find a company and star it,
+  pause or resume its searches, or remove it. A pause or removal counts in the
+  very next search, which also updates the tracker.
 
 ### Reuse
 - **Everything personal lives in one profile folder.** A new job seeker copies the
@@ -126,12 +174,13 @@ and runs that failed whenever the computer went to sleep.
   scores. If the PC is asleep, those companies simply wait.
 - **One lookback window for everything.** A company that failed or was
   rate limited silently lost postings. Each company now keeps its own window,
-  and a company's first search looks back 30 days, narrowed automatically if
-  it would flood the run.
+  and a company's first search takes every open role, falling back to a 30
+  day window, narrowed automatically, if that would flood the run.
 
 ## Screenshots
-The dashboard with sample results for the fictional example profile. The
-companies, roles and scores are made up for illustration.
+The dashboard and the Evaluate a Posting page with sample results for the
+fictional example profile. The companies, roles and scores are made up for
+illustration.
 
 ![Dashboard: roles found, scored and sorted](docs/screenshots/dashboard.png)
 
@@ -139,9 +188,13 @@ companies, roles and scores are made up for illustration.
 
 ![Dashboard: run history and source health](docs/screenshots/runs.png)
 
+![Evaluate a Posting: a pasted posting scored with the same rubric, with a tailored resume and cover letter one click away](docs/screenshots/evaluate.png)
+
+![Evaluate a Posting: add or manage companies, and what waits for the next run](docs/screenshots/evaluate-queue.png)
+
 ## How it works
 ```
-companies.toml --> fetch feeds (6 job systems) --> title and level --> posting date
+companies.toml --> fetch feeds (10 job systems) --> title and level --> posting date
                                                                            |
 tracker <-- record <-- Claude scores (rubric + profile) <-- dedup <-- location, pay, already applied
    |
@@ -177,10 +230,10 @@ of `companies.toml`. Without a Sheet, `data/roles.csv` is the tracker and
 - [x] Scheduled cloud runs (several a day, plan mode)
 - [x] Cloud tracker (Claude Sheet) and live dashboard with a sortable grid
 - [x] 950+ companies across health tech, payers, life sciences, payments and SaaS
-- [x] Per company lookback windows; 30 day first search for new companies
+- [x] Per company lookback windows; first search takes every open role
 - [x] Pay midpoint and IC step down scoring rules
 - [x] Skip roles already applied to; skip aggregators
-- [x] LinkedIn safety net (built, now off because LinkedIn refuses automated searches; see Backlog 8)
+- [x] LinkedIn safety net (built, now off because LinkedIn refuses automated searches; see Backlog 7)
 - [x] Companies tab in the tracker decides who is searched (add, uncheck, delete,
   feed lookup, Readable column, turned off after 5 failed searches in a row)
 - [x] Pay override for product titles without a seniority word
@@ -190,34 +243,29 @@ of `companies.toml`. Without a Sheet, `data/roles.csv` is the tracker and
   dashboard
 - [x] Companies section on the dashboard (favorites first, filter and find)
 - [ ] Settings editable from the tracker (filters, run times)
-- [ ] Paste a posting into the dashboard to evaluate it
+- [x] Evaluate a Posting page (paste a posting, check for duplicates, queue the
+  role and any new company for the next run)
+- [x] View profile documents on the evaluate page (open any saved document and
+  read the text scoring uses)
+- [x] Add a company by name or careers link from the dashboard (a form on the
+  evaluate page; the next run looks up the job feed)
+- [x] Tailored resume per role as Word tracked changes (on the evaluate page,
+  from a base .docx, only when clicked)
+- [x] Cover letter per role as a Word file (same page, same base resume)
+- [x] Star, pause, resume and remove companies from the dashboard's link (on the
+  evaluate page; the next search applies them)
+- [x] Roles Archive tab (old Ignored, Passed, Rejected and Closed roles move off
+  the Roles tab once a day; they still count as worked through)
 
 ## Backlog
 Planned improvements, roughly in order. Runs still never apply to jobs or contact anyone.
 
-1. **Add companies from the dashboard.** Look up a company by name or careers
-   link, show the job feed found, and add it to the search list in one click.
-2. **Manage companies from the dashboard.** Add, remove, star and turn companies
-   on or off from the dashboard's Companies section, not only in the tracker.
-3. **Several profiles in one install.** Define more than one job seeker against
+1. **Several profiles in one install.** Define more than one job seeker against
    the same app, each with its own filters, companies and history, and show each
    profile's roles in its own tab.
-4. **Tailored resume per job, on demand.** A download button on a role in the grid
-   builds a resume for that job from the profile and the base resume, only when
-   clicked.
-   - Adjustments come back as Microsoft Word tracked changes, so every edit can be
-     reviewed, accepted or rejected.
-   - Needs a base resume in .doc or .docx to start, and lets that base be replaced
-     with a newer version.
-   - Uses only experience the profile confirms; nothing is invented.
-5. **Job specific cover letter.** Built from the profile for one role, on demand.
-   - Needs a base resume format to start from.
-6. **Archive tab for old roles.** Move Ignored, Passed, Rejected and Closed roles
-   older than a set age from Roles to a Roles Archive tab, so the working list
-   stays short. Archived roles still count as worked through.
-7. **Run times set by the job seeker.** Add, remove and change the times searches
+2. **Run times set by the job seeker.** Add, remove and change the times searches
    run, up to 10 a day.
-8. **LinkedIn and Indeed.** Possible future sources, tracked here. Both refuse
+3. **LinkedIn and Indeed.** Possible future sources, tracked here. Both refuse
    automated searches today, so they come in only through access the sites
    allow, such as an official partner program.
 
@@ -225,10 +273,11 @@ Planned improvements, roughly in order. Runs still never apply to jobs or contac
 - `jobfinder/`: fetchers, filters, dedup, windows, the Workday cache, recording
 - `evaluator/`: the scoring rubric and its JSON schema
 - `profiles/example/`: a fictional job seeker; `profiles/_template/` to start your own
-- `dashboard/`: the live dashboard page
+- `dashboard/`: the live dashboard page and the Evaluate a Posting page
 - `CLAUDE.md`: the procedure a scheduled Claude run follows
 
 ## Built with
 Claude Code (Claude Opus) for design and implementation, Claude scheduled cloud
-runs for the searches, a Claude Sheet as the tracker, and a Claude dashboard
-artifact for the live view.
+runs for the searches, a Claude Sheet as the tracker, a Claude dashboard
+artifact for the live view, and a Claude artifact for evaluating postings and
+writing Word files.

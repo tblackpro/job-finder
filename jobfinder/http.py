@@ -1,6 +1,7 @@
 """Small HTTP helpers built on the standard library, so runs need no installs."""
 from __future__ import annotations
 
+import http.client
 import json
 import time
 import urllib.error
@@ -38,7 +39,7 @@ def _request(url: str, data: bytes | None = None, headers: dict | None = None,
                     pass
             if attempt < retries:
                 time.sleep(wait)
-        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+        except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException) as e:   # HTTPException: a reply cut off mid way
             last = e
             time.sleep(2 * (attempt + 1))
     raise FetchError(f"{method or ('POST' if data else 'GET')} {url}: {last}")

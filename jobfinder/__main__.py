@@ -19,6 +19,9 @@
   python -m jobfinder statuses pull                read out/roles_status_cells.json (the Roles tab's Status)
   python -m jobfinder statuses written --before B --after A   the Ignored edits landed
   python -m jobfinder inbox                        read out/inbox.txt (the evaluate page's queue)
+  python -m jobfinder archive check                SKIP or READ: the daily Roles Archive check
+  python -m jobfinder archive plan                 read out/archive_cells.json -> out/archive_plan.json
+  python -m jobfinder archive written              those edits landed
 """
 from __future__ import annotations
 
@@ -111,6 +114,12 @@ def cmd_record(args) -> int:
             record_failures(run.get("source_ok") or {}, run.get("failed_companies") or {})
         except Exception as e:
             print(f"Failure counts not updated: {e!r}")
+        from .pipeline import finish_catchup
+        catchup_note = finish_catchup(run.get("catchup_due") or [], run.get("catchup_searched") or [])
+        if catchup_note:
+            print(catchup_note)
+    else:
+        catchup_note = ""
     run_row = {
         "Run At": run["run_at"], "Run Slot": run["run_slot"], "Result": result,
         "Mode": load_settings()["evaluator"]["mode"], "Lookback Since": run["since"],
@@ -120,6 +129,7 @@ def cmd_record(args) -> int:
         "Notes": "; ".join(x for x in [
             args.note or "",
             f"{len(queued)} added from the evaluate page" if queued else "",
+            catchup_note,
             ("Skipped, already applied: " + ", ".join(
                 f"{a['company']} {a['title']}" for a in run.get("already_worked") or []))
             if run.get("already_worked") else "",
@@ -250,11 +260,25 @@ def main(argv=None) -> int:
     st.add_argument("--file", default=None, help="pull: saved readCells results (default out/roles_status_cells.json)")
     st.add_argument("--before", type=int, help="written: revision before the Ignored edits")
     st.add_argument("--after", type=int, help="written: revision those edits returned")
+    ar = sub.add_parser("archive", help="move old worked roles to the Roles Archive tab (see jobfinder/archive.py)")
+    ar.add_argument("action", choices=["check", "plan", "written"])
+    ar.add_argument("--file", default=None, help="plan: saved readCells results (default out/archive_cells.json)")
     args = ap.parse_args(argv)
 
     if args.cmd == "inbox":                      # the evaluate page's queue (see jobfinder/inbox.py)
         from .inbox import pull as inbox_pull
         return inbox_pull()
+    if args.cmd == "archive":                    # the Roles Archive tab (see jobfinder/archive.py)
+        from . import archive as A
+        if args.action == "check":
+            return A.check()
+        if args.action == "plan":
+            path = Path(args.file) if args.file else A.CELLS
+            if not path.exists():
+                print(f"No {path}; read the Roles tab first (see CLAUDE.md)")
+                return 1
+            return A.plan(json.loads(path.read_text(encoding="utf-8")))
+        return A.written()
     if args.cmd == "statuses":                   # before load_profile, which reads the snapshot
         from . import tracker_status as T
         if args.action == "range":

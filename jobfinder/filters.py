@@ -59,6 +59,10 @@ def title_ok(p: Posting, f: dict) -> tuple[bool, str]:
         if not (can_override and all(x in po.get("unexclude", []) for x in excluded)):
             return False, "title excluded"
         held = True
+    # Words that rule a title out unless it is a product role ("Marketing Director"
+    # fails, "Product Manager, Marketing Platform" passes)
+    if _has_term(t, tf.get("exclude_unless_product", [])) and not _has_term(t, ["product"]):
+        return False, "title excluded"
     if not _has_term(t, tf["function_terms"]):
         return False, "off function"
     if held or not _has_term(t, tf["seniority_terms"]):

@@ -10,7 +10,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from . import filters as F
-from .config import OUT, Profile, load_settings
+from .config import DATA, OUT, Profile, load_settings
 from .sources import DETAIL, FETCHERS, FetchError, fetch_linkedin
 from .store import known_keys, read_source_state
 from .workday_cache import cached_postings, read_cache as read_workday_cache
@@ -62,22 +62,58 @@ def lookback_since(profile: Profile, hours: float | None, last_ok: str | None = 
 WINDOW_STEPS_DAYS = [30, 21, 14, 10, 7, 5, 3, 2, 1]
 
 
-def new_company_window(postings: list, f: dict, now: dt.datetime, start_days: float) -> tuple[float, int, int]:
-    """For a company's first search: the widest window (up to start_days) in which
-    it has at most new_company_max_matches title matches and at most
-    new_company_max_jobs postings. Returns (days, matches, jobs) for that window."""
+def new_company_window(postings: list, f: dict, now: dt.datetime, start_days: float,
+                       every_open: bool = True) -> tuple[float | None, int, int]:
+    """For a company's first search: every open posting (days None), since a role
+    posted long ago may still be open; or, when that is too many, the widest window
+    (up to start_days) with at most new_company_max_matches title matches and at
+    most new_company_max_jobs postings. Returns (days, matches, jobs)."""
     s = f["search"]
     max_matches = s.get("new_company_max_matches", 100)
     max_jobs = s.get("new_company_max_jobs", 1000)
     # start_days arrives a moment under a whole day count (29.9999), so round it
     steps = [d for d in WINDOW_STEPS_DAYS if d <= round(start_days)] or [start_days]
+    if every_open:
+        steps = [None] + steps
     for days in steps:
-        since = now - dt.timedelta(days=days)
+        since = None if days is None else now - dt.timedelta(days=days)
         in_window = [p for p in postings if F.recent_enough(p, since)]
         matches = sum(1 for p in in_window if F.title_ok(p, f)[0])
         if len(in_window) <= max_jobs and matches <= max_matches:
             return days, matches, len(in_window)
     return steps[-1], matches, len(in_window)
+
+
+CATCHUP = DATA / "catchup.json"
+
+
+def catchup_companies(companies: list[dict], now: dt.datetime) -> set[str]:
+    """Companies due a one time full search (every open posting, as on a first
+    search). data/catchup.json holds "due" (an ISO time; runs from then on take
+    part) and "pending" (names still to do; absent means every company). record
+    removes each company once its full search is recorded. Workday is left out:
+    its searches are by posting age, so they keep their usual windows."""
+    if not CATCHUP.exists():
+        return set()
+    c = json.loads(CATCHUP.read_text(encoding="utf-8"))
+    if c.get("done_at") or now < _aware(dt.datetime.fromisoformat(c["due"])):
+        return set()
+    names = {x["name"] for x in companies if x["ats"] != "workday"}
+    return names if c.get("pending") is None else names & set(c["pending"])
+
+
+def finish_catchup(due: list[str], searched: list[str]) -> str:
+    """After a recorded run: drop the companies whose full search went in."""
+    if not due or not CATCHUP.exists():
+        return ""
+    c = json.loads(CATCHUP.read_text(encoding="utf-8"))
+    left = sorted(set(due) - set(searched))
+    c["pending"] = left
+    if not left:
+        c["done_at"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+    CATCHUP.write_text(json.dumps(c, indent=1) + "\n", encoding="utf-8")
+    return (f"Catch-up: {len(due) - len(left)} companies searched in full"
+            + (f", {len(left)} left for the next run" if left else ", done"))
 
 
 def _fetch_one(co: dict, terms: list[str], since_days: float, log=print):
@@ -100,13 +136,16 @@ def fetch(profile: Profile, lookback_hours: float | None = None, log=print) -> d
     state = read_source_state()
     now = dt.datetime.now(dt.timezone.utc)
     sinces = {c["name"]: lookback_since(profile, lookback_hours, state.get(c["name"])) for c in companies}
+    catchup = catchup_companies(companies, now) if lookback_hours is None else set()
+    if catchup:
+        log(f"Catch-up: {len(catchup)} companies get a full search for roles open before they were added")
     since = min(sinces.values()) if sinces else now
     log(f"Searching {len(companies)} companies; oldest window starts {since.isoformat(timespec='minutes')}")
 
     stats = {"fetched": 0, "title": 0, "recent": 0, "location": 0, "salary": 0, "known": 0,
              "already_worked": 0, "new": 0}
     already: list[dict] = []
-    new_windows: dict[str, float] = {}       # first search of a company: days looked back
+    new_windows: dict[str, float | str] = {}   # first search of a company: days looked back, or "all"
     failed: list[str] = []
     failed_by: dict[str, str] = {}           # company -> error, for the failure count
     source_ok: dict[str, str] = {}
@@ -167,13 +206,15 @@ def fetch(profile: Profile, lookback_hours: float | None = None, log=print) -> d
             continue
         source_ok[co["name"]] = ok_at.get(co["name"], now.isoformat(timespec="seconds"))
         stats["fetched"] += len(postings)
-        if lookback_hours is None and co["name"] not in state and f["search"].get("new_company_lookback_days"):
-            start = days_back(co["name"])
-            days, matches, jobs = new_company_window(postings, f, now, start)
-            sinces[co["name"]] = now - dt.timedelta(days=days)
-            new_windows[co["name"]] = days
-            if days < start:
-                log(f"  {co['name']}: first search narrowed to {days:g} days "
+        first = co["name"] not in state or co["name"] in catchup
+        if lookback_hours is None and first and f["search"].get("new_company_lookback_days"):
+            start = max(days_back(co["name"]), float(f["search"]["new_company_lookback_days"]))
+            # Workday searches by posting age, so its first search keeps the day window
+            days, matches, jobs = new_company_window(postings, f, now, start, every_open=co["ats"] != "workday")
+            sinces[co["name"]] = None if days is None else now - dt.timedelta(days=days)
+            new_windows[co["name"]] = "all" if days is None else days
+            if days is not None and co["ats"] != "workday":
+                log(f"  {co['name']}: full search narrowed to {days:g} days "
                     f"({matches} title matches, {jobs} postings)")
         for p in postings:
             ok, _ = F.title_ok(p, f)
@@ -315,6 +356,8 @@ def fetch(profile: Profile, lookback_hours: float | None = None, log=print) -> d
         "dropped": dropped,
         "already_worked": already,       # matched the application history; not scored
         "new_company_windows": new_windows,
+        "catchup_due": sorted(catchup),
+        "catchup_searched": sorted(n for n in catchup if n in source_ok),
         "candidates": cands,
     }
     OUT.mkdir(exist_ok=True)
