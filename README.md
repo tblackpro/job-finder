@@ -190,7 +190,9 @@ The dashboard and the Evaluate a Posting page with sample results for the
 fictional example profile. The companies, roles and scores are made up for
 illustration.
 
-![Dashboard: roles found, scored and sorted](docs/screenshots/dashboard.png)
+![Dashboard: notifications, then roles found, scored and sorted](docs/screenshots/dashboard.png)
+
+![Dashboard: notifications for companies a search paused, with the reason](docs/screenshots/notices.png)
 
 ![Dashboard: the companies each search covers, favorites first](docs/screenshots/companies.png)
 
@@ -270,6 +272,10 @@ of `companies.toml`. Without a Sheet, `data/roles.csv` is the tracker and
   the Roles tab once a day; they still count as worked through)
 - [x] Automated tests for the pipeline, the tracker sync and both pages
   (`python -m unittest`, fictional data only)
+- [x] Companies with no new role in 180 days pause themselves (`idle_days` in
+  settings.toml; turning one back on restarts the clock)
+- [x] Notifications on the dashboard for companies a search paused, with the
+  reason and a Dismiss button
 
 ## Backlog
 Planned improvements, roughly in order. Runs still never apply to jobs or contact anyone.
