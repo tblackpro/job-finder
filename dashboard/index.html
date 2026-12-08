@@ -38,6 +38,7 @@
   .jd-pill[data-kind="Apply with conditions"] { color: var(--color-warn); border-color: var(--color-warn); }
   .jd-pill[data-kind="Referral only"] { color: var(--color-fg); }
   .jd-pill[data-kind="Skip"] { color: var(--color-fg-muted); }
+  .jd-tailor { display: block; margin-top: 4px; white-space: nowrap; }
   .jd-score-hi { color: var(--color-ok); font-weight: var(--cds-font-weight-medium); }
   .jd-empty { color: var(--color-fg-muted); padding: var(--cds-pad-md); }
   .jd-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--cds-gap-xl); }
@@ -91,7 +92,7 @@
     <div class="jd-titlebar">
       <h1 class="jd-title">Job Search Dashboard</h1>
       <div class="jd-links">
-        <a class="jd-tracker-link" href="YOUR_EVALUATOR_URL" target="_blank" rel="noopener">Evaluate a posting <span aria-hidden="true">&#8599;</span></a>
+        <a class="jd-tracker-link" href="YOUR_EVALUATOR_URL" target="_blank" rel="noopener">Job Search Workbench <span aria-hidden="true">&#8599;</span></a>
         <a class="jd-tracker-link" href="YOUR_TRACKER_URL" target="_blank" rel="noopener">Open tracker <span aria-hidden="true">&#8599;</span></a>
       </div>
     </div>
@@ -123,7 +124,7 @@
 
   <section class="jd-section" id="notices" hidden>
     <h2>Notifications</h2>
-    <p class="jd-sub">Companies a search turned off in the last 60 days: after 5 failed searches in a row, or after a long stretch with no new roles. Check Searched for the company in the <a href="YOUR_TRACKER_URL" target="_blank" rel="noopener">tracker</a>, or resume it on the Evaluate a Posting page, to search it again. Dismiss hides a notice on this browser only.</p>
+    <p class="jd-sub">Companies a search turned off in the last 60 days: after 5 failed searches in a row, or after a long stretch with no new roles. Check Searched for the company in the <a href="YOUR_TRACKER_URL" target="_blank" rel="noopener">tracker</a>, or resume it on the Job Search Workbench, to search it again. Dismiss hides a notice on this browser only.</p>
     <ul class="jd-notices" data-draw="notices"></ul>
   </section>
 
@@ -242,7 +243,7 @@
 
   <section class="jd-section" id="companies">
     <h2>Companies</h2>
-    <p class="jd-sub">Who each search covers, from the Companies tab of the <a href="YOUR_TRACKER_URL" target="_blank" rel="noopener">tracker</a>, favorites first. Add or manage companies opens the Evaluate a Posting page, where you can add a company by name or careers link, or star, pause, resume or remove one. The next search makes the change in the tracker; pauses and removals count in that same search. What a lookup found shows here under Readable and Run note. Click a company to see its roles.</p>
+    <p class="jd-sub">Who each search covers, from the Companies tab of the <a href="YOUR_TRACKER_URL" target="_blank" rel="noopener">tracker</a>, favorites first. Add or manage companies opens the Job Search Workbench, where you can add a company by name or careers link, or star, pause, resume or remove one. The next search makes the change in the tracker; pauses and removals count in that same search. What a lookup found shows here under Readable and Run note. Click a company to see its roles.</p>
     <div class="jd-controls">
       <label for="jd-co-show">Show
         <select class="dash-select" id="jd-co-show">
@@ -257,7 +258,7 @@
         <input class="jd-input" id="jd-co-find" type="search" placeholder="Company name" autocomplete="off">
       </label>
       <span class="jd-sub" id="jd-co-count" data-draw="coCount"></span>
-      <a class="jd-tracker-link" href="YOUR_EVALUATOR_URL" target="_blank" rel="noopener" title="Opens the Evaluate a Posting page, where companies are added and managed">Add or manage companies <span aria-hidden="true">&#8599;</span></a>
+      <a class="jd-tracker-link" href="YOUR_EVALUATOR_URL" target="_blank" rel="noopener" title="Opens the Job Search Workbench, where companies are added and managed">Add or manage companies <span aria-hidden="true">&#8599;</span></a>
     </div>
     <div class="jd-scroll jd-scroll-tall">
       <table class="jd-table" data-source="companies" data-row-key="Company">
@@ -576,8 +577,15 @@
       const linkTd = tr.insertCell();
       const url = jdText(r['Link']);
       if (/^https?:\/\//.test(url)) { const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Open'; linkTd.append(a); }
+      // Tailor opens the Job Search Workbench on this role (#t- and a hash of its Dedup Key; the page computes the same)
+      const tg = document.createElement('a'); tg.href = jdTailorUrl(r['Dedup Key']); tg.target = '_blank'; tg.rel = 'noopener';
+      tg.textContent = 'Tailor'; tg.className = 'jd-tailor'; tg.title = 'Tailor a resume or cover letter for this role on the Job Search Workbench';
+      linkTd.append(tg);
     }
   });
+
+  function jdTailorUrl(k) { return 'YOUR_EVALUATOR_URL#t-' + jdTag(k); }
+  function jdTag(k) { let h = 0x811c9dc5; for (const ch of jdText(k).replace(/^'/, '')) { h ^= ch.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(36); }
 
   dash.draw('bars', (el) => {
     const d = dash.data('byRec');

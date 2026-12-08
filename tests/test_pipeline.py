@@ -120,7 +120,7 @@ class FirstRun(unittest.TestCase):
         self.assertIn('"recommendation"', ctx, "the output schema is included")
         self.assertIn((SB.profile / "profile.md").read_text(encoding="utf-8").strip()[:60], ctx)
         rc, out = SB.cli("batch", "0")
-        self.assertIn("5 candidates in 1 batches of 15", out)
+        self.assertIn("5 candidates in 1 batches of 15, numbered 1 to 1", out)
         rc, out = SB.cli("batch", "1", "--size", "2")
         self.assertIn("Batch 1 of 3 (2 postings, 5 in all)", out)
         self.assertEqual(out.count("=" * 70), 2)
@@ -181,6 +181,41 @@ class LaterRuns(unittest.TestCase):
         self.assertEqual((mm["Status"], mm["My Notes"]), ("Applied", "Called the recruiter"))
         self.assertNotIn("Fernhill Bank", SB.read_json("data/source_failures.json"), "a success clears the count")
 
+    def test_score_from_the_evaluate_page_updates_a_tracked_role_only(self):
+        rs = roles()
+        mm = next(r for r in rs if "money movement" in r["Dedup Key"])
+        for r in rs:
+            if r is mm:
+                r["Status"], r["My Notes"] = "Applied", "Called the recruiter"
+        with open(SB.data / "roles.csv", "w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=list(rs[0]))
+            w.writeheader()
+            w.writerows(rs)
+        key = mm["Dedup Key"]
+        box = {"roles": [], "companies": [], "changes": [],
+               "scores": [{"key": key, "overall": 9.1, "cold": 7.4, "warm": 9.3, "recommendation": "apply_with_conditions"},
+                          {"key": "no pipes", "overall": 5, "cold": 5, "recommendation": "apply"},
+                          {"key": "a|b|c", "overall": 5, "cold": 5, "recommendation": "maybe"}]}
+        SB.out.mkdir(parents=True, exist_ok=True)
+        (SB.out / "inbox.txt").write_text("<<<JOBFINDER_INBOX\n" + json.dumps(box) + "\nJOBFINDER_INBOX>>>", encoding="utf-8")
+        rc, out = SB.cli("inbox")
+        self.assertIn("1 new scores for roles already tracked", out)
+        with SB.feeds({}):
+            SB.cli("fetch")
+        rc, out = SB.cli("record", "--note", "no new postings")
+        self.assertEqual(rc, 0, out)
+        after = {r["Dedup Key"]: r for r in roles()}
+        r = after[key]
+        self.assertEqual((r["Overall Score"], r["Cold Score"], r["Warm Score"], r["Recommendation"]),
+                         ("9.1", "7.4", "9.3", "apply_with_conditions"))
+        self.assertEqual((r["Status"], r["My Notes"], r["Fit Summary"]), ("Applied", "Called the recruiter", mm["Fit Summary"]))
+        others = [k for k in after if k != key]
+        self.assertEqual([after[k]["Overall Score"] for k in others],
+                         [next(x for x in rs if x["Dedup Key"] == k)["Overall Score"] for k in others])
+        self.assertIn("1 scored again on the workbench", runs()[-1]["Notes"])
+        [u] = SB.read_json("out/sheet_rows.json")["score_updates"]
+        self.assertEqual(u, {"key": key, "cells": [9.1, 7.4, 9.3, "Apply with conditions"]})
+
     def test_wide_lookback_counts_known_roles_without_adding_them(self):
         with SB.feeds(feeds_run1()):
             SB.cli("fetch", "--lookback-hours", "72")
@@ -190,6 +225,21 @@ class LaterRuns(unittest.TestCase):
         rc, out = SB.cli("record", "--note", "no new postings")
         self.assertIn("Recorded 0 evaluated roles (0 new)", out)
         self.assertTrue(runs()[-1]["Notes"].startswith("no new postings; Skipped, already applied"))
+
+    def test_roles_already_tracked_get_no_detail_read(self):
+        # Every listing comes from a source with a detail read; only the new role is read
+        feeds = {co: [p.__class__(**{**p.to_dict(), "source": "smartrecruiters"}) for p in ps]
+                 for co, ps in feeds_run1().items()}
+        feeds["Brightledger"].append(SB.posting("Brightledger", "VP, Product", days_ago=0, lo=230000, hi=280000,
+                                                source="smartrecruiters"))
+        read = []
+        with SB.feeds(feeds, detail=lambda p, co: read.append(p.title)):
+            SB.cli("fetch", "--lookback-hours", "72")
+        self.assertIn("VP, Product", read)
+        tracked = {"Director of Product, Money Movement", "Product Manager, Payments", "Director of Product, Claims",
+                   "Senior Product Manager, Treasury", "Principal Product Manager"}
+        self.assertFalse(tracked & set(read), read)
+        self.assertEqual([c["title"] for c in SB.read_json("out/candidates.json")["candidates"]], ["VP, Product"])
 
     def test_catchup_searches_listed_companies_in_full_once(self):
         SB.write_json("data/catchup.json", {"due": "2026-01-01T00:00:00+00:00", "pending": ["Brightledger"]})
@@ -251,7 +301,7 @@ class Failures(unittest.TestCase):
 
 
 class EvaluatePageQueue(unittest.TestCase):
-    """Roles and companies queued on the Evaluate a Posting page reach the tracker."""
+    """Roles and companies queued on the Job Search Workbench reach the tracker."""
 
     def setUp(self):
         SB.reset()
@@ -283,8 +333,36 @@ class EvaluatePageQueue(unittest.TestCase):
         [r] = roles()
         self.assertEqual((r["Company"], r["Source"], r["Status"], r["Run Slot"]),
                          ("Sparrow Commerce", "Evaluated by hand", "Reviewing", "15:20"))
-        self.assertIn("1 added from the evaluate page", runs()[-1]["Notes"])
+        self.assertIn("1 added from the workbench", runs()[-1]["Notes"])
         self.assertFalse(SB.exists("out/inbox.txt"), "the inbox is used once")
+
+    def test_context_updates_reach_the_evaluator_and_undo_removes_them(self):
+        def send(context):
+            SB.out.mkdir(parents=True, exist_ok=True)
+            (SB.out / "inbox.txt").write_text("<<<JOBFINDER_INBOX\n" + json.dumps({"version": 1, "roles": [], "companies": [],
+                                              "changes": [], "context": context}) + "\nJOBFINDER_INBOX>>>", encoding="utf-8")
+            return SB.cli("inbox")[1]
+        a = {"at": "2026-12-08T15:00:00.000Z", "note": "I owned the payouts roadmap myself.", "role": "Director of Product at Northwind Pay",
+             "add": ["Owned the instant payouts roadmap end to end."], "replace": [{"find": "Led payments", "replace": "Led payments and payouts"}]}
+        b = {"at": "2026-12-08T16:00:00.000Z", "add": ["Ran the vendor review for card issuing."], "replace": []}
+        out = send([a, b, {"at": "not a time", "add": ["dropped"]}, {"at": "2026-12-08T17:00:00Z", "add": [], "replace": []}])
+        self.assertIn("Context updates: 2 new", out)
+        md = (SB.data / "context_updates.md").read_text(encoding="utf-8")
+        self.assertIn("- Owned the instant payouts roadmap end to end.", md)
+        self.assertIn('Correction. "Led payments and payouts" replaces "Led payments"', md)
+        self.assertIn("while reviewing Director of Product at Northwind Pay", md)
+        self.assertNotIn("dropped", md)
+        names = [n for n, _ in SB.jf.config.load_profile().documents()]
+        self.assertEqual(names[-2:], ["context_updates.md", "overrides.md"], "after the brief, before the overrides")
+        SB.cli("context")
+        self.assertIn("Ran the vendor review for card issuing.", (SB.out / "evaluator_context.md").read_text(encoding="utf-8"))
+        # The page later holds only its newest entries, one of them undone: the other stays, the undone one goes
+        out = send([dict(b, withdrawn=True)])
+        self.assertIn("0 new, 1 undone", out)
+        md = (SB.data / "context_updates.md").read_text(encoding="utf-8")
+        self.assertIn("Owned the instant payouts roadmap", md)
+        self.assertNotIn("vendor review", md)
+        self.assertEqual(list(SB.read_json("data/context_updates.json")), [a["at"]])
 
 
 class WorkdayCache(unittest.TestCase):

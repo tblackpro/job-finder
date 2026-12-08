@@ -134,6 +134,13 @@ def fetch(profile: Profile, lookback_hours: float | None = None, log=print) -> d
     terms = f["search"]["terms"]
     companies = [c for c in profile.companies if c.get("enabled", True) and c.get("ats") in FETCHERS]
     state = read_source_state()
+    from .config import IS_MAIN
+    if not IS_MAIN and not state and lookback_hours is None:
+        # A new profile's first scan (Backlog 1b, 1c): every company, the last
+        # first_scan_days only, not every open role at every company.
+        days = float(f["search"].get("first_scan_days", 7))
+        lookback_hours = days * 24
+        log(f"First scan for profile {profile.name}: every searched company, the last {days:g} days")
     now = dt.datetime.now(dt.timezone.utc)
     sinces = {c["name"]: lookback_since(profile, lookback_hours, state.get(c["name"])) for c in companies}
     catchup = catchup_companies(companies, now) if lookback_hours is None else set()
@@ -268,10 +275,18 @@ def fetch(profile: Profile, lookback_hours: float | None = None, log=print) -> d
             failed.append(f"LinkedIn: {e}")
             log(f"  FAILED LinkedIn: {e}")
 
-    # Detail calls (pay, description, remote type) only for the few that survive
+    # Detail calls (pay, description, remote type) only for the few that survive.
+    # A role already in the tracker is skipped below anyway, so it is not read
+    # again (a first search can bring hundreds of known roles). With the Workday
+    # cache, the cloud never reads Workday itself: Workday throttles cloud
+    # networks, and the home PC already tried; the role is scored without it.
+    seen = known_keys()
+    workday_cached = f["search"].get("workday_source", "live") == "cache"
     li_blocked = False
     for p in list(survivors):
-        if p.source not in DETAIL or (p.source == "workday" and p.description):
+        if p.source not in DETAIL or (p.source == "workday" and (p.description or workday_cached)):
+            continue
+        if F.dedup_key(p.company, p.title, p.location) in seen:
             continue
         if p.source == "linkedin" and li_blocked:
             survivors.remove(p)                    # LinkedIn stopped answering; retry next run
@@ -290,7 +305,6 @@ def fetch(profile: Profile, lookback_hours: float | None = None, log=print) -> d
                 continue
             p.flags.append(f"detail_failed: {e}")
 
-    seen = known_keys()
     out: dict[str, dict] = {}
     dropped = []                                   # kept for transparency in the dashboard
     for p in survivors:
@@ -360,7 +374,7 @@ def fetch(profile: Profile, lookback_hours: float | None = None, log=print) -> d
         "catchup_searched": sorted(n for n in catchup if n in source_ok),
         "candidates": cands,
     }
-    OUT.mkdir(exist_ok=True)
+    OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "candidates.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     log(f"Fetched {stats['fetched']}; title {stats['title']}; recent {stats['recent']}; "
         f"location {stats['location']}; salary {stats['salary']}; already tracked {stats['known']}; already applied {stats['already_worked']}; "

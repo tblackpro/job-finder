@@ -53,7 +53,7 @@ def posting_text(c: dict) -> str:
 
 
 def write_context(profile: Profile) -> Path:
-    OUT.mkdir(exist_ok=True)
+    OUT.mkdir(parents=True, exist_ok=True)
     p = OUT / "evaluator_context.md"
     p.write_text(build_context(profile), encoding="utf-8")
     return p

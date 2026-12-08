@@ -14,6 +14,7 @@ import datetime as dt
 import importlib
 import io
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -26,9 +27,12 @@ REPO = Path(__file__).resolve().parent.parent
 # profiles/example in the public one
 EXAMPLE = next(p for p in (REPO / "public" / "profiles" / "example", REPO / "profiles" / "example") if p.is_dir())
 
+# A second fictional job seeker, unlike the example in field, pay and city
+SECOND = REPO / "tests" / "fixtures" / "second_profile"
+
 MODULES = ["config", "models", "filters", "http", "sources", "store", "pipeline", "sheet",
            "evaluate", "inbox", "tracker_status", "archive", "companies", "discover",
-           "workday_cache", "__main__"]
+           "workday_cache", "profiles", "lock", "__main__"]
 
 SETTINGS = """active_profile = "example"
 time_zone = "America/Denver"
@@ -101,15 +105,46 @@ class Sandbox:
         self.data = self.root / "data"
         self.out = self.root / "out"
         self._saved_path = list(sys.path)
-        _purge()
+        self._saved_env = os.environ.pop("JOBFINDER_PROFILE", None)
+        self.extra_profiles: list[str] = []
         sys.path.insert(0, str(self.root))
+        self._import()
+
+    def _import(self):
+        _purge()
         self.jf = types.SimpleNamespace(**{
             (m if m != "__main__" else "main"): importlib.import_module("jobfinder." + m) for m in MODULES})
         assert Path(self.jf.config.ROOT) == self.root, "the sandbox imported the real package"
 
+    # ---- profiles ------------------------------------------------------------
+    def add_profile(self, name: str, settings: str | None = None) -> Path:
+        """A second job seeker: the fictional fixture in tests/fixtures/second_profile
+        (customer success and implementation, Columbus, OH; companies come from the
+        main profile). settings replaces its settings.toml when given."""
+        path = self.root / "profiles" / name
+        shutil.copytree(SECOND, path)
+        if settings is not None:
+            (path / "settings.toml").write_text(settings, encoding="utf-8")
+        self.extra_profiles.append(name)
+        return path
+
+    def use_profile(self, name: str | None):
+        """Import the package again serving this profile (None: the main one),
+        as `python -m jobfinder --profile NAME` does."""
+        if name:
+            os.environ["JOBFINDER_PROFILE"] = name
+        else:
+            os.environ.pop("JOBFINDER_PROFILE", None)
+        self._import()
+
     # ---- lifecycle -----------------------------------------------------------
     def reset(self):
         """Empty data/ and out/ and restore the fixture companies, between tests."""
+        if os.environ.get("JOBFINDER_PROFILE"):
+            self.use_profile(None)
+        for name in self.extra_profiles:
+            shutil.rmtree(self.root / "profiles" / name, ignore_errors=True)
+        self.extra_profiles = []
         for d in (self.data, self.out):
             shutil.rmtree(d, ignore_errors=True)
         (self.profile / "companies.toml").write_text(COMPANIES, encoding="utf-8")
@@ -118,6 +153,9 @@ class Sandbox:
 
     def close(self):
         _purge()
+        os.environ.pop("JOBFINDER_PROFILE", None)
+        if self._saved_env is not None:
+            os.environ["JOBFINDER_PROFILE"] = self._saved_env
         sys.path[:] = self._saved_path
         shutil.rmtree(self.root, ignore_errors=True)
 

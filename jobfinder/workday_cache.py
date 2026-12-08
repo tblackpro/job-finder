@@ -18,7 +18,7 @@ import tempfile
 import time
 
 from . import filters as F
-from .config import DATA, Profile, load_profile
+from .config import MAIN_DATA as DATA, Profile, load_profile   # shared by every profile
 from .models import Posting
 from .sources import FetchError, fetch_workday, workday_detail
 from .store import read_source_state
@@ -41,7 +41,7 @@ def read_cache() -> dict:
 def write_cache(cache: dict) -> None:
     """Write the whole file to a temporary file beside it, then swap it in, so a
     refresh stopped mid write never leaves a half written cache."""
-    DATA.mkdir(exist_ok=True)
+    DATA.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".workday_cache.", suffix=".tmp", dir=DATA)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:

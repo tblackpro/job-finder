@@ -3,7 +3,7 @@
 Each run's Claude session runs `python -m jobfinder statuses range`, which
 names the rows to read: the top of the Roles tab, as many rows as roles found
 in the last RECENT_DAYS days (new roles are inserted at the top). It reads
-Status (A) and Dedup Key (V) for those rows, saves them to
+Status (A) and Dedup Key (V, in parts of KEY_PART rows) for those rows, saves them to
 out/roles_status_cells.json and runs `python -m jobfinder statuses pull`. So
 the read stays the same size however long the tracker grows. Older roles keep
 the status last read for them. Company, title and when a role was found
@@ -34,6 +34,10 @@ WRITEBACK = OUT / "status_writeback.json"
 
 IGNORE_AFTER_HOURS = 72
 RECENT_DAYS = 14
+# Dedup Keys are long (about 100 characters a row in the read), so column V is
+# read in parts of this many rows: 760 rows in one read (78,000 characters) was
+# more than a tool result may hold (Dec 8 noon run).
+KEY_PART = 300
 RANGE = OUT / "status_range.json"
 WORKED = {"Applying", "Applied", "Interviewing", "Offer", "Rejected", "Passed"}
 # Roles tab columns this reads (letters as in the Sheet)
@@ -119,12 +123,18 @@ def recent_count(now: dt.datetime | None = None, days: int = RECENT_DAYS) -> int
     return n
 
 
+def key_parts(first: int, last: int) -> list[str]:
+    """Column V from row first to last, in reads of KEY_PART rows."""
+    return [f"V{s}:V{min(s + KEY_PART - 1, last)}" for s in range(first, last + 1, KEY_PART)]
+
+
 def plan_range(now: dt.datetime | None = None, log=print) -> int:
     n = max(1, recent_count(now))
     last = n + 1
-    ranges = [f"A2:A{last}", f"V2:V{last}"]
+    ranges = [f"A2:A{last}"] + key_parts(2, last)
     _save(RANGE, {"rows": n, "ranges": ranges})
-    log(f"Read Roles {ranges[0]} and {ranges[1]} ({n} roles found in the last {RECENT_DAYS} days)")
+    each = "; one readCells for each" if len(ranges) > 2 else ""
+    log(f"Read Roles {ranges[0]} and {', '.join(ranges[1:])} ({n} roles found in the last {RECENT_DAYS} days{each})")
     return 0
 
 

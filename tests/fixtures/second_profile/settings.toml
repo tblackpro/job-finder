@@ -1,0 +1,10 @@
+# Fictional test profile (tests/fixtures/second_profile).
+enabled = true
+one_time = false
+
+[tracker]
+sheet_id = "sheet-for-second"
+inbox_name = "Second inbox"
+
+[private]
+markers = ["Avery Lindqvist", "555-0163", "Columbus"]

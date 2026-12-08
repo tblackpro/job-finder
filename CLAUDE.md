@@ -5,6 +5,13 @@ them against a candidate profile. You (Claude) are the evaluator when
 `config/settings.toml` has `evaluator.mode = "plan"`.
 
 ## Scheduled search run (plan mode)
+Lock first: one search at a time (see `jobfinder/lock.py`). Right after checking
+out main, `python -m jobfinder lock take --by "<slot, or Run now>"`. On TAKEN,
+commit `data/search_lock.json` (`Search lock: <slot>`) and push at once; if the
+push is refused, fetch main, check it out again and take again. On HELD, search
+nothing: say a search is already running and stop. `python -m jobfinder lock
+release` before the run's last commit; if the run fails, release and push before
+stopping. A lock older than 90 minutes is treated as left by a run that stopped.
 0. Read the Sheet's Companies tab, which decides who is searched (see
    `jobfinder/companies.py`), only if the Sheet changed. With the Claude Docs
    connector (guide `topic.sheets` first; node, container and engine as in
@@ -48,6 +55,11 @@ them against a candidate profile. You (Claude) are the evaluator when
 1. `python -m jobfinder fetch` (add `--lookback-hours N` only if asked).
    It can take 10 to 15 minutes. Run it in the background with a tool timeout
    of at least 60 minutes; a 10 minute timeout kills it before it writes output.
+   Do not end your turn while it runs: in a scheduled run, ending the turn ends
+   the run and the fetch with it. Wait in the same turn with Bash in the
+   foreground (timeout 600000), repeated until the fetch has exited:
+   `for i in $(seq 18); do pgrep -f "jobfinder fetch" >/dev/null || break; sleep 30; done; pgrep -f "jobfinder fetch" >/dev/null && echo running || echo done`.
+   Then go straight on.
    It writes `out/candidates.json`. Read its `failed_sources` and report them.
    Each company has its own lookback window (`data/source_state.json`), so a
    company that failed or was skipped is caught up automatically next run.
@@ -129,6 +141,24 @@ them against a candidate profile. You (Claude) are the evaluator when
    remain the record and the next run's rows still sync. Skip this step when
    `[tracker]` has no sheet_id.
 
+## Adding a profile
+Another job seeker, kept apart from the main profile (see `jobfinder/config.py`
+and `jobfinder/profiles.py`).
+1. `python -m jobfinder profiles add <name>`, with `--one-time --local` for a
+   one time scan (documents stay on this PC, out of git).
+2. Save their documents into `profiles/<name>/` under the template's file names
+   (resume.md at least). Fill `[private] markers` in its `settings.toml` with
+   their full name, phone and city: the public export refuses to run without them.
+3. Rewrite the draft `filters.toml` from their resume and show it to the user.
+   Scan nothing before their yes.
+4. Make their tracker Sheet (tabs Roles and Run Log with the main tracker's
+   header rows) and put its ids in `[tracker]` of their `settings.toml`.
+5. First scan: `python -m jobfinder --profile <name> fetch` (the last 7 days),
+   then `context`, `batch 0`, scoring, `merge` and `record`, each with
+   `--profile <name>` first, and sync their Sheet as step 7 does, skipping every
+   Companies tab step.
+6. `profiles disable`, `enable` and `remove --yes` (with the user's yes) manage it later.
+
 If `evaluator.mode = "api"`, run `python -m jobfinder run` instead; it does all of the above
 without you scoring. It needs ANTHROPIC_API_KEY.
 
@@ -167,5 +197,10 @@ format the rubric describes.
   score alike.
 - `profiles/<name>/`: everything specific to one job seeker; `_template/` for new users
 - `config/settings.toml`: active profile and evaluator mode switch
+- Other profiles: `python -m jobfinder --profile <name> ...` (the flag before the
+  command) uses `data/profiles/<name>/` and `out/profiles/<name>/` and its own
+  tracker; the main profile is `active_profile` and uses `data/` and `out/`.
+- `config/search_run.md` (private repo only): the procedure the cloud search tasks
+  follow; the scheduled task and the workbench's Run now task point to it.
 - `data/`: tracker CSVs written by runs
 - `tests/`: the automated tests (`python -m unittest`); `tests/pages.py` runs both pages headless

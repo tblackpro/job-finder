@@ -1,4 +1,4 @@
-"""The public portfolio export carries no personal data, and the evaluate page
+"""The public portfolio export carries no personal data, and the workbench
 carries the current rubric."""
 import importlib.util
 import re
@@ -44,7 +44,7 @@ class PublicExport(unittest.TestCase):
             if p.suffix.lower() in self.ex.BINARY:
                 continue
             low = p.read_text(encoding="utf-8").lower()
-            for word in self.ex.FORBIDDEN:
+            for word in self.ex.forbidden():
                 with self.subTest(file=str(p.relative_to(self.target)), word=word):
                     self.assertIsNone(re.search(r"(?<![a-z])" + re.escape(word) + r"(?![a-z])", low))
 
@@ -67,7 +67,7 @@ class PublicExport(unittest.TestCase):
     def test_readme_sections_filled_and_screenshots_present(self):
         readme = (self.target / "README.md").read_text(encoding="utf-8")
         self.assertNotIn("<!--", readme, "every marker was filled")
-        for h in ("## Summary", "## Features", "### Evaluate a Posting page", "## Status", "## Backlog"):
+        for h in ("## Summary", "## Features", "### Job Search Workbench", "## Status", "## Backlog"):
             self.assertIn(h, readme)
         self.assertNotIn("Backlog estimates", readme, "estimates stay private")
         for img in re.findall(r"\]\((docs/screenshots/[^)]+)\)", readme):
@@ -88,3 +88,39 @@ class EvaluatePageRubric(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless((REPO / "scripts" / "export_public.py").exists(), "the export runs from the private repository")
+class OtherProfilesMarkers(unittest.TestCase):
+    """Backlog 1h: the export knows every profile's personal details."""
+    def setUp(self):
+        self.ex = load_script("export_public")
+        self.root = Path(tempfile.mkdtemp(prefix="jobfinder-markers-"))
+        (self.root / "config").mkdir()
+        (self.root / "config" / "settings.toml").write_text('active_profile = "main"\n', encoding="utf-8")
+        for name in ("main", "_template", "jordan"):
+            (self.root / "profiles" / name).mkdir(parents=True)
+        # Built at run time, so this file itself holds no address the export test would flag
+        self.email = "jordan.rivers" + "@" + "mail.test"
+        (self.root / "profiles" / "jordan" / "resume.md").write_text(
+            f"Jordan Rivers\n{self.email}\nhelper@example.com\n", encoding="utf-8")
+
+    def tearDown(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def test_profile_without_markers_is_refused(self):
+        words, missing = self.ex.profile_markers(self.root)
+        self.assertEqual(missing, ["jordan"])
+        self.assertIn("jordan", words, "the folder name")
+        self.assertIn(self.email, words, "emails in its documents")
+        self.assertNotIn("helper@example.com", words)
+
+    def test_listed_markers_are_forbidden(self):
+        (self.root / "profiles" / "jordan" / "settings.toml").write_text(
+            '[private]\nmarkers = ["Jordan Rivers", "555-0142", "Boise"]\n', encoding="utf-8")
+        words, missing = self.ex.profile_markers(self.root)
+        self.assertEqual(missing, [])
+        for w in ("jordan rivers", "555-0142", "boise"):
+            self.assertIn(w, words)
+        self.assertIn("boise", self.ex.forbidden(self.root))
+

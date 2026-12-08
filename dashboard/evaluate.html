@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Evaluate a Posting</title>
-<meta name="claude:search" content="A page for scoring one job posting against a saved job seeker profile, using the same rubric as scheduled job searches. Paste a posting, see its scores, recommendation and gaps, and queue the role for the tracker. Saved profile documents can be opened and read on the page.">
+<title>Job Search Workbench</title>
+<meta name="claude:search" content="A page for scoring one job posting against a saved job seeker profile, using the same rubric as scheduled job searches. Paste a posting, see its scores, recommendation and gaps, and queue the role for the tracker. It also writes a tailored resume and cover letter as Word files, and takes added context to rescore or rewrite.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
 <style>
@@ -64,6 +64,7 @@ ul{margin:0;padding-left:1.1em}li{margin:2px 0}
 .hidden{display:none !important}
 #profile details>summary{cursor:pointer;font-weight:700;padding:10px 0;list-style-position:outside}
 #profileBox>summary{font-stretch:112%;font-size:20px}
+#trkState{display:block;font-size:14px;font-weight:400;font-stretch:100%;margin-top:2px}
 select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:2px solid var(--line);padding:8px 10px;border-radius:0;min-height:44px}
 .filebtn{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border:2px solid var(--ink);background:var(--ink);color:var(--bg);font-weight:700;cursor:pointer;font-size:16px}
 .filebtn input{position:absolute;opacity:0;width:1px;height:1px}
@@ -89,6 +90,8 @@ select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:
 #queue li{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:8px 0;list-style:none}
 #queue ul{padding:0}
 button.small{min-height:36px;padding:0 12px;font-size:14px}
+.checks{display:flex;flex-wrap:wrap;gap:8px 20px}.checks label{display:flex;gap:8px;align-items:center;font-weight:600}.checks input{width:auto;min-height:0}
+#ctxChanges{margin:0;padding-left:20px}
 .ctx{background:var(--soft);padding:12px 14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
 @media(max-width:700px){.row3{grid-template-columns:minmax(0,1fr)}.verdict{grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:no-preference){#result:not(.hidden){animation:in .25s ease-out}@keyframes in{from{opacity:0;transform:translateY(6px)}}}
@@ -98,14 +101,14 @@ button.small{min-height:36px;padding:0 12px;font-size:14px}
 </head>
 <body>
 <header class="band">
-  <h1>Evaluate a posting</h1>
-  <p class="sub">Paste a job posting and get the same scores and recommendation the scheduled runs give. Each evaluation is one fresh request with the rubric, your profile and this posting, so the cost stays the same however many you run. <a href="YOUR_DASHBOARD_URL">Back to the dashboard</a></p>
+  <h1>Job Search Workbench</h1>
+  <p class="sub">Score a job posting, tailor your resume and cover letter for it, and manage the companies your searches cover. A pasted posting gets the same scores and recommendation the scheduled runs give. Each evaluation is one fresh request with the rubric, your profile and this posting, so the cost stays the same however many you run. <a href="YOUR_DASHBOARD_URL">Back to the dashboard</a></p>
 </header>
 
 <main>
 <section class="band" style="padding-top:12px">
-  <details id="profileBox" open>
-    <summary id="profileSum">Your profile</summary>
+  <details id="profileBox">
+    <summary><span id="profileSum">Your profile</span><span id="trkState" class="note">Checking the tracker…</span></summary>
     <p class="note">Add the documents that describe you, as they are. Word (.docx), PDF and text files (.txt, .md, .csv) all work for scoring; save an older Word .doc as .docx first. For a tailored resume or cover letter, your base resume must be a Word .docx, since edits are written into the file itself and a PDF cannot be edited that way. Tag each with what it is, so the rubric reads it the right way. View shows a document's saved text, exactly what scoring reads. Each evaluation sends the rubric, these documents, the roles you have worked in your tracker, and the posting. Nothing else, and nothing carries over between evaluations.</p>
     <div class="bar">
       <label class="note" style="display:flex;gap:8px;align-items:center">Document type
@@ -119,8 +122,10 @@ button.small{min-height:36px;padding:0 12px;font-size:14px}
       <summary>What to add, with samples</summary>
       <div id="guideBody"></div>
     </details>
-    <p id="trkState" class="note">Checking the tracker…</p>
   </details>
+  <h2 style="margin-top:24px">Evaluate a posting</h2>
+  <div id="fromTracker" class="notice hidden" style="margin-top:18px" role="status"><p id="fromText"></p>
+    <div class="bar"><a id="fromLink" class="hidden" target="_blank" rel="noopener">Open the posting</a><button id="useTracked" type="button" class="ghost hidden">Use the tracker's score</button></div></div>
   <form id="form" style="margin-top:18px">
     <label><span>Posting text <span class="req">Required</span></span><textarea id="posting" required aria-required="true" placeholder="Paste the full posting, including pay, location and requirements."></textarea></label>
     <div class="row3" style="margin-top:12px">
@@ -147,13 +152,26 @@ button.small{min-height:36px;padding:0 12px;font-size:14px}
       <p id="fit"></p>
       <div class="filters" id="filters"></div>
       <p id="salary"></p>
-      <div class="notice" id="track"><p id="trackText"></p></div>
+      <div class="notice" id="track"><p id="trackText"></p><div class="bar"><button id="scoreUpd" type="button" class="small hidden">Update your tracker with this score</button></div></div>
       <div class="notice warn hidden" id="coBox"><p id="coText"></p><div class="bar"><button id="addCo" type="button" class="small">Add company to list</button></div></div>
-      <div class="bar" style="margin-top:12px"><button id="copy" type="button" class="ghost">Copy summary</button><span id="copied" class="note"></span></div>
+      <div class="bar" style="margin-top:12px"><button id="copy" type="button" class="ghost">Copy summary</button><button id="disputeOpen" type="button" class="ghost">Dispute score, add context</button><span id="copied" class="note"></span></div>
+      <div id="ctxBox" class="notice hidden">
+        <p id="ctxHead"></p>
+        <label><span>What should Claude know? <span class="req">Required</span></span><textarea id="ctxText" rows="4" placeholder="For example: I led the payouts migration myself and owned its roadmap, not as part of a wider team."></textarea></label>
+        <div class="checks" id="ctxWhat"><label><input type="checkbox" id="ctxResume" checked> Rewrite the resume</label><label><input type="checkbox" id="ctxLetter"> Rewrite the cover letter</label></div>
+        <div class="bar"><button id="ctxGo" type="button">Update context</button><button id="ctxCancel" type="button" class="ghost">Cancel</button></div>
+        <p id="ctxState" class="note" role="status"></p>
+      </div>
+      <div id="ctxResult" class="notice hidden" role="status">
+        <p id="ctxSummary"></p>
+        <ul id="ctxChanges"></ul>
+        <p id="ctxScore" class="hidden"></p>
+        <div class="bar"><button id="ctxUndo" type="button" class="ghost small">Undo this brief change</button></div>
+      </div>
       <div id="tailor">
         <h3>Tailored resume and cover letter</h3>
         <p class="note" id="tailorNote"></p>
-        <p class="note">The base resume must be a Word .docx. PDF and older .doc files cannot be edited this way.</p>
+        <p class="note">With no Word file added here, Claude uses the resume in your profile and the files come out in plain formatting. Add your resume as a Word .docx to keep your own layout; PDF and older .doc files cannot be edited this way.</p>
         <div class="bar">
           <button id="tailorGo" type="button" disabled>Tailor my resume for this role</button>
           <label class="filebtn ghostfile" id="baseLabel">Add base resume (.docx)<input type="file" id="baseFile" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></label>
@@ -166,6 +184,7 @@ button.small{min-height:36px;padding:0 12px;font-size:14px}
           <button id="letterAgain" type="button" class="ghost hidden">Download letter again</button>
           <button id="letterCopy" type="button" class="ghost hidden">Copy letter text</button>
         </div>
+        <div class="bar" style="margin-top:12px"><button id="ctxOpen" type="button" class="ghost">Update context and rewrite</button></div>
         <p id="letterState" class="note" role="status"></p>
         <div id="letterPreview" class="doctext hidden" tabindex="0" aria-label="Cover letter text"></div>
       </div>
@@ -197,6 +216,13 @@ button.small{min-height:36px;padding:0 12px;font-size:14px}
   <p class="note">The page cannot write to the tracker, so these wait in a queue. The next scheduled search adds them to the tracker, and they leave this list once the page sees them there.</p>
   <div id="queueBody"><p class="empty">Nothing waiting.</p></div>
   <p id="queueState" class="note"></p>
+</section>
+
+<section id="runnow" class="band">
+  <h2>Run a search now</h2>
+  <p class="note">Starts a search in the cloud about a minute from now, the same search the 7 AM, noon and 4 PM runs do, and it takes the queue above with it. New roles reach the tracker in about 20 to 40 minutes. Only one search runs at a time, so if another is running this one stops and says so.</p>
+  <div class="bar"><button id="runNow" type="button">Run a search now</button></div>
+  <div id="runBox" class="notice hidden" style="margin-top:14px" role="status" aria-live="polite"><p id="runState"></p></div>
 </section>
 
 <section id="recent" class="band">
@@ -376,10 +402,10 @@ const SHEET = 'YOUR_SHEET_ID', NODE = 'YOUR_WORKBOOK_NODE';
 const INBOX_NAME = 'Job finder inbox';   // the run finds this page's inbox task by this name
 let inboxId = '';
 const ENV = 'YOUR_ENVIRONMENT_ID';                        // the task this page made (a page may change only tasks it made)
-const INBOX_HEAD = 'This task is storage, not a job. Do nothing and end. The Evaluate a Posting page writes its queue below; the scheduled job search run reads it.';
+const INBOX_HEAD = 'This task is storage, not a job. Do nothing and end. The Job Search Workbench writes its queue below; the scheduled job search run reads it.';
 let db = null, sample = null, mcp = null, current = null, busy = false, recent = [], docs = [];
 let base = null, downloads = null, tailored = null, letter = null;   // the tailored resume (see Tailored resume below)
-let queue = {roles: [], companies: [], changes: []}, sheet = null, force = false;
+let queue = {roles: [], companies: [], changes: [], context: [], scores: []}, sheet = null, force = false;
 const ACTION_NOTE = {star: 'star as a favorite', unstar: 'remove the star', pause: 'pause its searches', resume: 'resume its searches', remove: 'remove from your company list'};
 const ACTION_PAIR = {star: 'favorite', unstar: 'favorite', pause: 'search', resume: 'search', remove: 'search'};
 let removeArmed = '';
@@ -440,6 +466,7 @@ function buildContext() {
   return parts.join('\n\n');
 }
 
+let docsLoaded = false;
 const viewing = new Set();   // ids of documents whose text is open
 function renderDocs() {
   const total = docs.reduce((n, d) => n + d.text.length, 0) + $('rubricSrc').textContent.length;
@@ -455,7 +482,7 @@ function renderDocs() {
   const have = new Set(docs.map(d => d.kind));
   const missing = ['background', 'resume', 'notes'].filter(k => !have.has(k)).map(k => KIND[k].label.toLowerCase());
   if (docs.length && missing.length) { $('docState').textContent = 'Scores are better with ' + missing.join(', ') + ' added.'; $('docState').className = 'note'; }
-  if (!docs.length) $('profileBox').open = true;
+  if (docsLoaded && !docs.length) $('profileBox').open = true;   // open only once loading found none
   ready();
 }
 
@@ -552,12 +579,18 @@ async function loadSheet() {
     return null;
   }
 }
+// Same company when the names match, or one holds the other as whole words
+// ("Cardinal Health (Sonexus Access and Patient Support)" is Cardinal Health, Dec 8, 2026)
+const sameCo = (a, b) => a === b || (Math.min(a.length, b.length) >= 3 && ((' ' + a + ' ').includes(' ' + b + ' ') || (' ' + b + ' ').includes(' ' + a + ' ')));
+const keyMatch = (k, co, ti) => { const [kc, kt] = String(k).split('|'); return kt === norm(ti) && sameCo(kc, norm(co)); };
 function findRole(co, ti) {
   if (!sheet || !co || !ti) return null;
-  const pre = prefix(co, ti);
-  for (const [k, n] of sheet.keys) if (k.startsWith(pre)) return {key: k, row: n};
+  for (const [k, n] of sheet.keys) if (keyMatch(k, co, ti)) return {key: k, row: n};
   return null;
 }
+// The dashboard's Tailor link names a role by this short tag of its Dedup Key (#t-<tag>);
+// the dashboard computes the same FNV-1a hash
+const tagOf = k => { let h = 0x811c9dc5; for (const ch of String(k).replace(/^'/, '')) { h ^= ch.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(36); };
 async function rowSummary(n) {
   try {
     const r = (await readCells('Roles', `A${n}:G${n}`))[n] || [];
@@ -576,7 +609,7 @@ async function saveQueue() {
 async function pushInbox() {
   const qs = $('queueState');
   if (!mcp) { qs.textContent = 'The queue is saved here, but this view cannot hand it to the next run.'; qs.className = 'err'; return false; }
-  const data = {version: 1, roles: queue.roles, companies: queue.companies.map(c => (c.link ? {name: c.name, link: c.link} : {name: c.name})), changes: queue.changes.map(c => ({name: c.name, action: c.action}))};
+  const data = {version: 1, roles: queue.roles, companies: queue.companies.map(c => (c.link ? {name: c.name, link: c.link} : {name: c.name})), changes: queue.changes.map(c => ({name: c.name, action: c.action})), context: queue.context || [], scores: (queue.scores || []).map(x => ({key: x.key, overall: x.overall, cold: x.cold, warm: x.warm, recommendation: x.recommendation}))};
   const content = INBOX_HEAD + '\n<<<JOBFINDER_INBOX\n' + JSON.stringify(data) + '\nJOBFINDER_INBOX>>>';
   const schema = async t => { try { return ((await mcp.describeTool(REMOTE, t)).inputSchema || {}); } catch (e) { return {}; } };
   const fill = (sch, base) => { const p = sch.properties || {}; return 'body' in p ? Object.assign({}, base.trigger_id ? {trigger_id: base.trigger_id} : {}, {body: base}) : base; };
@@ -616,20 +649,79 @@ async function pushInbox() {
     return false;
   }
 }
+const RUN_NAME = 'Job finder run now';
+const RUN_PROMPT = 'This is a Run now search, started from the Job Search Workbench. Put the main branch on the latest commits with `git fetch origin main && git checkout -B main origin/main`, then read config/search_run.md and follow it exactly, with the slot "Run now".';
+let runNow = {};
+function showRun(msg, cls) { $('runState').textContent = msg; $('runBox').className = 'notice' + (cls === 'err' ? ' warn' : '') + (msg ? '' : ' hidden'); }
+function renderRun() {
+  const at = runNow.requestedAt ? new Date(runNow.requestedAt) : null;
+  if (!mcp) { $('runNow').disabled = true; showRun('This view cannot start a search. Open the page in Claude with the Claude Code Remote connector.', 'err'); return; }
+  if (runNow.trigger_id && !runNow.ready) { showRun('Almost ready. The Run now task is made, and Claude adds the repository and connectors to it once from the home PC. Ask Claude to finish setting up Run now.', 'err'); return; }
+  const hm = d => d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+  if (at && Date.now() - at < 45 * 60e3) showRun('Search requested. It starts in the cloud at about ' + hm(new Date(+at + 75e3)) + ', and new roles reach the tracker 20 to 40 minutes after that. You can close this page.');
+  else if (at) showRun('Last asked for ' + at.toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}) + '.');
+  else showRun('');
+}
+async function loadRun() {
+  try { const t = await db.doc('private/runnow').get(); if (t.exists) runNow = t.data() || {}; } catch (e) { /* none yet */ }
+  renderRun();
+}
+async function startRun() {
+  if (!mcp || busyRun) return;
+  busyRun = true; $('runNow').disabled = true; showRun('Starting a search…');
+  const schema = async t => { try { return ((await mcp.describeTool(REMOTE, t)).inputSchema || {}); } catch (e) { return {}; } };
+  const fill = (sch, base) => { const p = sch.properties || {}; return 'body' in p ? Object.assign({}, base.trigger_id ? {trigger_id: base.trigger_id} : {}, {body: base}) : base; };
+  const save = () => db ? db.doc('private/runnow').set(runNow).catch(() => {}) : Promise.resolve();
+  try {
+    if (db && !runNow.ready) { try { const t = await db.doc('private/runnow').get(); if (t.exists) runNow = t.data() || {}; } catch (e) { /* keep what we have */ } }
+    if (queue.roles.length || queue.companies.length || queue.changes.length || (queue.context || []).length || (queue.scores || []).length) await pushInbox();
+    if (!runNow.trigger_id) {
+      const sch = await schema('create_trigger'); const props = sch.properties || {};
+      const base = {name: RUN_NAME, prompt: RUN_PROMPT, run_once_at: new Date(Date.now() + 3e10).toISOString()};
+      if ('create_new_session_on_fire' in props) base.create_new_session_on_fire = true;
+      if ('environment_id' in props) base.environment_id = ENV;
+      const r = await mcp.callTool(REMOTE, 'create_trigger', fill(sch, base));
+      const m = JSON.stringify(r || {}).match(/trig_[A-Za-z0-9]+/);
+      if (!m) throw {code: 'no_id', message: JSON.stringify(r || {}).slice(0, 1500)};
+      await mcp.callTool(REMOTE, 'update_trigger', fill(await schema('update_trigger'), {trigger_id: m[0], enabled: false}));
+      runNow = {trigger_id: m[0], ready: false, madeAt: new Date().toISOString()};
+      await save(); renderRun(); return;
+    }
+    if (!runNow.ready) { renderRun(); return; }
+    const when = new Date(Date.now() + 75e3).toISOString();   // only the time and switch: the repository and connectors Claude added stay as they are
+    await mcp.callTool(REMOTE, 'update_trigger', fill(await schema('update_trigger'), {trigger_id: runNow.trigger_id, run_once_at: when, enabled: true}));
+    runNow.requestedAt = new Date().toISOString(); renderRun(); await save();
+  } catch (e) {
+    showRun('The search could not be started' + (e && e.code === 'server_not_connected' ? '. Add the Claude Code Remote connector.' : '. Try again in a minute; the next scheduled search runs either way.'), 'err');
+    if (db) db.doc('private/diag').set({step: 'runnow', error: String((e && e.code) || ''), message: String((e && e.message) || '').slice(0, 2000), at: new Date().toISOString()}).catch(() => {});
+  } finally { busyRun = false; $('runNow').disabled = !mcp; }
+}
+let busyRun = false;
+$('runNow').addEventListener('click', startRun);
+
 async function reconcile() {
   if (!sheet) return;
-  const before = queue.roles.length + queue.companies.length + queue.changes.length;
+  const count = () => queue.roles.length + queue.companies.length + queue.changes.length + (queue.scores || []).length;
+  const before = count();
   queue.roles = queue.roles.filter(r => !sheet.keys.has(r.key) && !findRole(r.company, r.title));
   queue.companies = queue.companies.filter(c => !sheet.companies.has(norm(c.name)));
   queue.changes = queue.changes.filter(c => !changeDone(c));   // gone once the tracker shows it
-  if (queue.roles.length + queue.companies.length + queue.changes.length !== before) await saveQueue(); else renderQueue();
+  const keep = [];
+  for (const x of queue.scores || []) {   // a score update is done once the tracker row shows it; a role no longer there has nothing to update
+    const n = sheet.keys.get(x.key); if (!n) continue;
+    const r = await rowSummary(n);
+    if (!(r && r.overall === x.overall && r.cold === x.cold && r.rec === (REC[x.recommendation] || x.recommendation))) keep.push(x);
+  }
+  queue.scores = keep;
+  if (count() !== before) await saveQueue(); else renderQueue();
   renderManage();
 }
 function renderQueue() {
   const items = [...queue.roles.map((r, i) => ({t: 'role', i, label: `${r.title} at ${r.company}`, note: `${REC[r.recommendation] || r.recommendation}, cold ${r.cold}`})),
                  ...queue.companies.map((c, i) => ({t: 'co', i, label: c.name, note: c.link ? 'company to add, feed looked up from ' + c.link : 'company to add and look up'})),
-                 ...queue.changes.map((c, i) => ({t: 'ch', i, label: c.name, note: ACTION_NOTE[c.action] || c.action}))];
-  $('queueBody').innerHTML = items.length ? '<ul>' + items.map(x => `<li><span><b>${esc(x.label)}</b> <span class="note">${esc(x.note)}</span></span><button type="button" class="ghost small" data-t="${x.t}" data-i="${x.i}">${x.t === 'ch' ? 'Cancel' : 'Remove'}</button></li>`).join('') + '</ul>' : '<p class="empty">Nothing waiting.</p>';
+                 ...queue.changes.map((c, i) => ({t: 'ch', i, label: c.name, note: ACTION_NOTE[c.action] || c.action})),
+                 ...(queue.scores || []).map((x, i) => ({t: 'sc', i, label: `${x.title} at ${x.company}`, note: `new score for your tracker, overall ${x.overall}, cold ${x.cold}, ${REC[x.recommendation] || x.recommendation}`}))];
+  $('queueBody').innerHTML = items.length ? '<ul>' + items.map(x => `<li><span><b>${esc(x.label)}</b> <span class="note">${esc(x.note)}</span></span><button type="button" class="ghost small" data-t="${x.t}" data-i="${x.i}">${x.t === 'ch' || x.t === 'sc' ? 'Cancel' : 'Remove'}</button></li>`).join('') + '</ul>' : '<p class="empty">Nothing waiting.</p>';
 }
 
 // ---- Result
@@ -637,6 +729,7 @@ function render(ev, meta, posting) {
   current = {ev, meta, posting: posting || ''};
   tailored = null; $('tailorState').textContent = ''; $('tailorList').classList.add('hidden'); $('tailorAgain').classList.add('hidden');
   letter = null; $('letterState').textContent = ''; for (const id of ['letterPreview', 'letterAgain', 'letterCopy']) $(id).classList.add('hidden');
+  $('ctxBox').classList.add('hidden'); $('ctxResult').classList.add('hidden');
   const s = ev.scores || {};
   $('nums').innerHTML = [['overall','Overall'],['cold','Cold apply'],['warm','With referral']]
     .map(([k,l]) => `<div class="num"><b>${esc(s[k] ?? '–')}</b><span>${l}</span></div>`).join('');
@@ -645,7 +738,7 @@ function render(ev, meta, posting) {
   $('who').textContent = [meta.title, meta.company].filter(Boolean).join(' at ') + (meta.at ? ' · ' + meta.at : '');
   $('fit').textContent = ev.fit_summary || '';
   const f = ev.filters || {};
-  $('filters').innerHTML = FILTERS.map(k => { const v = f[k] || {}; const st = v.status || 'warn';
+  $('filters').innerHTML = !Object.keys(f).length ? '' : FILTERS.map(k => { const v = f[k] || {}; const st = v.status || 'warn';
     return `<div class="f ${esc(st)}"><div class="k">${k[0].toUpperCase()+k.slice(1)}<span class="s">${esc(st)}</span></div><p>${esc(v.note)}</p></div>`; }).join('');
   $('salary').textContent = ev.salary_ask ? 'Salary ask: ' + ev.salary_ask : '';
   const list = a => (a && a.length) ? '<ul>' + a.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>' : '<p class="empty">None</p>';
@@ -656,8 +749,12 @@ function render(ev, meta, posting) {
     ['Conditions', list(ev.conditions)], ['Flags', list(ev.flags)],
     ['Culture', `<p>${esc(ev.culture)}</p>`], ['Gap note', `<p>${esc(ev.gap_note)}</p>`],
   ].map(([h,b]) => `<div><h3>${h}</h3>${b}</div>`).join('');
+  $('cols').classList.toggle('hidden', !!meta.fromTracker);
   $('trackText').textContent = meta.track || '';
   $('track').classList.toggle('hidden', !meta.track);
+  const waiting = meta.trackKey && (queue.scores || []).find(x => x.key === meta.trackKey && x.overall === s.overall && x.cold === s.cold && x.recommendation === ev.recommendation);
+  $('scoreUpd').classList.toggle('hidden', !meta.trackKey || !!meta.fromTracker || !!waiting);
+  if (waiting) $('trackText').textContent += ' This score is waiting for the next scheduled search to write it to your tracker.';
   showCompany(meta.company);
   $('result').classList.remove('hidden');
   $('copied').textContent = '';
@@ -723,7 +820,7 @@ function parseEval(text) {
 // Before scoring: is this role already in the tracker or the queue? Saves a scoring call.
 async function alreadyTracked(co, ti) {
   if (!co || !ti) return null;
-  const q = queue.roles.find(r => r.key.startsWith(prefix(co, ti)));
+  const q = queue.roles.find(r => keyMatch(r.key, co, ti));
   if (q) return `This role is already waiting for the next run (${REC[q.recommendation] || q.recommendation}, cold ${q.cold}).`;
   if (!sheet) await loadSheet();
   const hit = findRole(co, ti);
@@ -738,7 +835,7 @@ async function evaluate(e) {
   if (!posting) { state('Paste the posting text first.', true); $('posting').focus(); return; }
   const typed = {company: $('company').value.trim(), title: $('title').value.trim(), url: $('url').value.trim()};
   $('dup').classList.add('hidden');
-  if (!force) {
+  if (!force && !tracked) {
     busy = true; ready(); state('Checking the tracker…');
     const dup = await alreadyTracked(typed.company, typed.title);
     busy = false; ready();
@@ -747,19 +844,9 @@ async function evaluate(e) {
   force = false;
   if (posting.length < 200) state('That looks short for a full posting. Paste all of it for a fair score.', true);
   if (!sheet) await loadSheet();
-  const context = buildContext();
-  const prompt = [
-    'You are scoring one job posting for the candidate described below. The rubric, its ground rules and the output schema are in the context, and they are strict.',
-    'Use only experience the profile confirms; overrides.md wins on conflicts. Never invent experience, metrics, tools, certifications or compliance frameworks.',
-    'Follow the profile\'s writing rules in every text field.',
-    '<context>\n' + context + '\n</context>',
-    '<posting>\nCompany: ' + (typed.company || 'unknown') + '\nTitle: ' + (typed.title || 'unknown') + '\nLink: ' + (typed.url || 'none') + '\n\n' + posting + '\n</posting>',
-    'Reply with only one JSON object that matches the output schema in the context, with dedup_key set to "manual", plus one more member "posting": {"company", "title", "location", "work_setup", "salary", "posted"}, copied from the posting as written (work_setup is Remote, Hybrid or On site; posted is YYYY-MM-DD or empty; empty strings where the posting does not say). No other text.',
-  ].join('\n\n');
   busy = true; ready(); state('Scoring… this takes about a minute.');
   try {
-    const res = await sample(prompt, {modelTier: 'complex', onText: ({text}) => { if (text) state('Scoring… ' + text.length + ' characters so far.'); }});
-    const ev = parseEval(res.text || '');
+    const ev = await scoreOnce(posting, typed, state);
     const px = ev.posting || {};
     const named = v => (v && !NO_NAME.test(String(v).trim()) ? String(v).trim() : '');
     const title0 = typed.title || px.title || ev.title || '';
@@ -774,8 +861,8 @@ async function evaluate(e) {
       status: 'Reviewing', found: today(), slot: hhmm()};
     // Add to the tracker through the next run, unless it is there already
     if (!sheet) await loadSheet();
-    const there = findRole(meta.company, meta.title) || (sheet && sheet.keys.has(item.key));
-    if (there) meta.track = 'Already in your tracker, so it was not added again.';
+    const there = findRole(meta.company, meta.title) || (sheet && sheet.keys.has(item.key) ? {key: item.key} : null);
+    if (there) { meta.track = 'Already in your tracker, so it was not added again.'; meta.trackKey = there.key; }
     else if (!meta.company || !meta.title) meta.track = (meta.company ? 'Not queued for the tracker: the title could not be read. Add it above and score it again.' : 'Not queued for the tracker: the posting does not name the company. Add it above and score it again.');
     else if (!queue.roles.some(r => r.key === item.key)) {
       queue.roles.push(item);
@@ -784,16 +871,239 @@ async function evaluate(e) {
     } else meta.track = 'Already waiting for the next run.';
     render(ev, meta, posting);
     state('Done.');
-    recent.unshift({ev, meta, posting: posting.slice(0, 60000)}); recent = recent.slice(0, 25); renderRecent();
-    if (db) {
-      try { await db.collection('private/evals/items').add({ev, meta, savedAt: new Date().toISOString(), posting: posting.slice(0, 60000)}); }
-      catch (err) { state('Done, but it could not be saved to recent evaluations.', true); }
+    await keepRecent(ev, meta, posting);
+  } catch (err) {
+    state(sampleWords(err, 'Scoring failed.'), true);
+  } finally { busy = false; ready(); }
+}
+const sampleWords = (err, fallback) => err && err.code === 'not_granted' ? 'This page was not allowed to ask Claude. Allow it and try again.'
+  : err && err.code === 'rate_limited' ? 'Too many requests right now. Wait a minute and try again.' : (err && err.message) || fallback;
+async function keepRecent(ev, meta, posting) {
+  recent.unshift({ev, meta, posting: posting.slice(0, 60000)}); recent = recent.slice(0, 25); renderRecent();
+  if (db) {
+    try { await db.collection('private/evals/items').add({ev, meta, savedAt: new Date().toISOString(), posting: posting.slice(0, 60000)}); }
+    catch (err) { state('Done, but it could not be saved to recent evaluations.', true); }
+  }
+}
+// One scoring call: the posting against the profile as it stands now
+async function scoreOnce(posting, typed, say) {
+  const res = await sample(scorePrompt(posting, typed), {modelTier: 'complex', onText: ({text}) => { if (text) say('Scoring… ' + text.length + ' characters so far.'); }});
+  return parseEval(res.text || '');
+}
+function scorePrompt(posting, typed) {
+  const context = buildContext();
+  return [
+    'You are scoring one job posting for the candidate described below. The rubric, its ground rules and the output schema are in the context, and they are strict.',
+    'Use only experience the profile confirms; overrides.md wins on conflicts. Never invent experience, metrics, tools, certifications or compliance frameworks.',
+    'Follow the profile\'s writing rules in every text field.',
+    '<context>\n' + context + '\n</context>',
+    '<posting>\nCompany: ' + (typed.company || 'unknown') + '\nTitle: ' + (typed.title || 'unknown') + '\nLink: ' + (typed.url || 'none') + '\n\n' + posting + '\n</posting>',
+    'Reply with only one JSON object that matches the output schema in the context, with dedup_key set to "manual", plus one more member "posting": {"company", "title", "location", "work_setup", "salary", "posted"}, copied from the posting as written (work_setup is Remote, Hybrid or On site; posted is YYYY-MM-DD or empty; empty strings where the posting does not say). No other text.',
+  ].join('\n\n');
+}
+
+// ---- Update context (Dec 8, 2026). A clarification the user writes goes into the experience and background document
+// (the context brief), which this page and every scheduled run use; then the posting is scored or rewritten again.
+const CLAR_HEAD = '## Clarifications from the evaluate page';
+let ctxMode = '', ctxUndo = null;
+const briefDoc = () => docs.find(d => d.kind === 'background' && d.text);
+function openCtx(mode) {
+  ctxMode = mode;
+  $('ctxHead').textContent = mode === 'score'
+    ? 'Tell Claude what this score missed. Claude adds it to your experience and background document, which every later score, rewrite and scheduled search uses, then scores this posting again.'
+    : 'Tell Claude what to make clearer. Claude adds it to your experience and background document, which every later score, rewrite and scheduled search uses, then rewrites what you pick.';
+  $('ctxWhat').classList.toggle('hidden', mode === 'score');
+  if (mode === 'rewrite' && letter) $('ctxLetter').checked = true;
+  $('ctxGo').textContent = mode === 'score' ? 'Update context and score again' : 'Update context and rewrite';
+  $('ctxState').textContent = '';
+  $('ctxBox').classList.remove('hidden'); $('ctxText').focus();
+}
+function contextPrompt(note, brief) {
+  const {ev, meta} = current;
+  const over = docs.filter(d => d.kind === 'overrides').map(d => d.text).join('\n\n');
+  const fit = {recommendation: ev.recommendation, scores: ev.scores, fit_summary: ev.fit_summary, maps: ev.maps, gaps: ev.gaps, gap_note: ev.gap_note};
+  return [
+    "You update a job seeker's experience and background document from a clarification the job seeker wrote. Every scoring and writing step uses this document as evidence, so it holds only facts.",
+    '<document>\n' + (brief ? brief.text : '(empty)') + '\n</document>',
+    over ? '<overrides>\n' + over + '\n</overrides>' : '',
+    '<role>\n' + [meta.title, meta.company].filter(Boolean).join(' at ') + '\n' + JSON.stringify(fit) + '\n</role>',
+    '<clarification>\n' + note + '\n</clarification>',
+    'Rules.\n' +
+    '1. Record only what the clarification states as fact about the job seeker. Never add a fact, number, tool, employer, title, date, certification, framework, domain or skill it does not state, and do not infer anything from the role.\n' +
+    '2. Prefer adding short facts. Use replace only where a line of the document says something the clarification corrects; find is copied exactly from the document and appears in it once.\n' +
+    "3. Each added fact is one plain sentence in the document's own style, following its writing rules (for example no em dashes and no colons in prose). Do not repeat what the document already says.\n" +
+    '4. A wish or an opinion about the role is not a fact about the job seeker and is not recorded. If nothing is left to record, return empty lists and say why in summary.\n\n' +
+    'Reply with only one JSON object, no other text: {"summary": "one or two sentences on what changed in the document", "add": ["fact"], "replace": [{"find": "exact text", "replace": "new text"}]}'
+  ].filter(Boolean).join('\n\n');
+}
+// The new brief text from Claude's proposal. A number that neither the note nor the brief has is refused.
+function applyContext(text, obj, note) {
+  const changes = [], skipped = [], add = [], replace = [], known = note + '\n' + text;
+  for (const r of (Array.isArray(obj.replace) ? obj.replace : []).slice(0, 5)) {
+    const f = String((r && r.find) || ''), to = String((r && r.replace) ?? '').trim();
+    const i = f ? text.indexOf(f) : -1;
+    if (i < 0 || text.indexOf(f, i + 1) >= 0) { skipped.push(`“${f}” is not in the document exactly once`); continue; }
+    const nums = newNumbers(to, known);
+    if (nums.length) { skipped.push(`“${to}” adds ${nums.join(', ')}, which you did not write`); continue; }
+    text = text.slice(0, i) + to + text.slice(i + f.length);
+    replace.push({find: f, replace: to}); changes.push(`Changed “${f}” to “${to}”`);
+  }
+  for (const a of (Array.isArray(obj.add) ? obj.add : []).slice(0, 8)) {
+    const t = String(a || '').replace(/^\s*[-*\u2022]\s*/, '').replace(/\s+/g, ' ').trim();
+    if (!t) continue;
+    const nums = newNumbers(t, known);
+    if (nums.length) { skipped.push(`“${t}” adds ${nums.join(', ')}, which you did not write`); continue; }
+    add.push(t); changes.push(`Added “${t}”`);
+  }
+  if (add.length) {
+    const lines = add.map(a => `- ${a} (added ${today()})`).join('\n');
+    const h = text.indexOf(CLAR_HEAD);
+    if (h < 0) text = (text.replace(/\s*$/, '') + '\n\n' + CLAR_HEAD + '\n' + lines + '\n').replace(/^\s+/, '');
+    else {
+      const next = text.indexOf('\n## ', h + CLAR_HEAD.length), at = next < 0 ? text.length : next;
+      text = text.slice(0, at).replace(/\s*$/, '') + '\n' + lines + '\n' + text.slice(at);
+    }
+  }
+  return {text, changes, skipped, add, replace};
+}
+async function updateContext() {
+  const note = $('ctxText').value.trim(), st = $('ctxState');
+  const say = (t, bad) => { st.textContent = t; st.className = bad ? 'err' : 'note'; };
+  if (!note) { $('ctxText').focus(); return say('Write what Claude should know first.', true); }
+  if (!current || !current.posting) return say('This needs the posting text. Score the posting again first.', true);
+  const mode = ctxMode, wantResume = mode === 'rewrite' && $('ctxResume').checked, wantLetter = mode === 'rewrite' && $('ctxLetter').checked;
+  if (mode === 'rewrite' && !wantResume && !wantLetter) return say('Pick the resume, the cover letter, or both.', true);
+  busy = true; ready();
+  try {
+    say('Updating your context…');
+    const brief = briefDoc(), before = brief ? brief.text : '';
+    const res = await sample(contextPrompt(note, brief), {modelTier: 'complex'});
+    const obj = jsonObjects(String(res.text || '').replace(/```(?:json)?/g, '')).find(o => o && (Array.isArray(o.add) || Array.isArray(o.replace)));
+    if (!obj) throw new Error('The answer had no context changes. Try again.');
+    const out = applyContext(before, obj, note);
+    $('ctxSummary').textContent = out.changes.length ? (String(obj.summary || '').trim() || 'Your experience and background document was updated.')
+      : ('Nothing was added to your context. ' + String(obj.summary || '').trim()).trim();
+    $('ctxChanges').innerHTML = out.changes.map(c => `<li>${esc(c)}</li>`).join('') + out.skipped.map(c => `<li class="note">Not made, because ${esc(c)}.</li>`).join('');
+    $('ctxScore').classList.add('hidden'); $('ctxUndo').classList.add('hidden');
+    if (out.changes.length) {
+      const now = new Date().toISOString();
+      if (brief) {
+        await db.collection('private/docs/items').doc(brief.id).update({text: out.text, updatedAt: now});
+        ctxUndo = {id: brief.id, text: before, at: now}; brief.text = out.text; brief.updatedAt = now;
+      } else {
+        const data = {name: 'Context from the workbench', kind: 'background', text: out.text, updatedAt: now};
+        const ref = await db.collection('private/docs/items').add(data);
+        docs.push(Object.assign({id: ref.id}, data)); ctxUndo = {id: ref.id, created: true, at: now};
+      }
+      // The scheduled runs get the same facts through the queue (data/context_updates.md)
+      queue.context = (queue.context || []).concat({at: now, note: note.slice(0, 1000), add: out.add, replace: out.replace,
+        role: [current.meta.title, current.meta.company].filter(Boolean).join(' at ')}).slice(-30);
+      await saveQueue();
+      renderDocs();
+      $('ctxUndo').classList.remove('hidden');
+    }
+    $('ctxBox').classList.add('hidden'); $('ctxText').value = '';
+    $('ctxResult').classList.remove('hidden');
+    if (!out.changes.length) return;
+    busy = false;
+    if (mode === 'score') await rescore();
+    else {
+      if (wantResume) await tailorResume();
+      if (wantLetter) await writeLetter();
     }
   } catch (err) {
-    if (err && err.code === 'not_granted') state('This page was not allowed to ask Claude. Allow it and try again.', true);
-    else if (err && err.code === 'rate_limited') state('Too many requests right now. Wait a minute and try again.', true);
-    else state((err && err.message) || 'Scoring failed.', true);
+    say(sampleWords(err, 'The context was not updated.'), true);
   } finally { busy = false; ready(); }
+}
+// Score the shown posting again with the updated profile, and keep a queued role in step
+async function rescore() {
+  const {ev: old, meta, posting} = current, s0 = old.scores || {};
+  const line = $('ctxScore'); line.classList.remove('hidden'); line.textContent = 'Scoring again… this takes about a minute.';
+  busy = true; ready();
+  try {
+    const ev = await scoreOnce(posting, {company: meta.company, title: meta.title, url: meta.url || ''}, t => { line.textContent = t; });
+    const s = ev.scores || {};
+    const q = meta.company && meta.title && queue.roles.find(r => keyMatch(r.key, meta.company, meta.title));
+    let where = '';
+    if (q) {
+      Object.assign(q, {overall: s.overall, cold: s.cold, warm: s.warm, recommendation: ev.recommendation, fit_summary: ev.fit_summary || '', gap_note: ev.gap_note || ''});
+      await saveQueue(); where = ' The role waiting for your tracker has the new score.';
+    }
+    const m = Object.assign({}, meta, {at: today(), fromTracker: false});
+    if (meta.fromTracker) m.track = 'Already in your tracker, so it was not added again.';
+    if (!q && !m.trackKey) { const hit = findRole(meta.company, meta.title); if (hit) m.trackKey = hit.key; }
+    if (!q && m.trackKey) where = ' Use Update your tracker with this score to send it to your tracker row.';
+    render(ev, m, posting);
+    $('ctxResult').classList.remove('hidden'); line.classList.remove('hidden');
+    if (ctxUndo) $('ctxUndo').classList.remove('hidden');
+    const rec = r => REC[r] || r || 'none';
+    line.textContent = `Score now overall ${s.overall ?? '–'} (was ${s0.overall ?? '–'}), cold ${s.cold ?? '–'} (was ${s0.cold ?? '–'}), ${rec(ev.recommendation)} (was ${rec(old.recommendation)}).` + where;
+    await keepRecent(ev, m, posting);
+  } catch (err) {
+    line.textContent = sampleWords(err, 'Scoring again failed.') + ' Your context was still updated.';
+  } finally { busy = false; ready(); }
+}
+async function undoContext() {
+  if (!ctxUndo || !db) return;
+  const u = ctxUndo, d = docs.find(x => x.id === u.id);
+  try {
+    if (u.created) { await db.collection('private/docs/items').doc(u.id).delete(); docs = docs.filter(x => x.id !== u.id); }
+    else { await db.collection('private/docs/items').doc(u.id).update({text: u.text, updatedAt: new Date().toISOString()}); if (d) d.text = u.text; }
+    const c = (queue.context || []).find(x => x.at === u.at);
+    if (c) { c.withdrawn = true; await saveQueue(); }   // the runs drop it too
+    ctxUndo = null; $('ctxUndo').classList.add('hidden');
+    $('ctxSummary').textContent = 'The change to your experience and background document was undone. Files and scores made with it stay as they are.';
+    $('ctxChanges').innerHTML = '';
+    renderDocs();
+  } catch (err) { $('ctxSummary').textContent = 'The change could not be undone just now.'; }
+}
+
+// ---- A role from your tracker (dashboard Tailor link, Dec 8, 2026). It is never queued again; scoring again is optional.
+let tracked = null;
+const cellText = v => (v == null ? '' : typeof v === 'object' ? String(v.date ?? v.value ?? v.markdown ?? v.number ?? '') : String(v));
+async function openTracked() {
+  const m = /^#t-([a-z0-9]+)$/.exec(location.hash || '');
+  if (!m) return;
+  if (!sheet) await loadSheet();
+  const box = $('fromTracker'), say = t => { $('fromText').textContent = t; box.classList.remove('hidden'); };
+  if (!sheet) return say('Your tracker could not be read just now, so the role from the dashboard was not opened. Reload to try again.');
+  let hit = null;
+  for (const [k, n] of sheet.keys) if (tagOf(k) === m[1]) { hit = {key: k, row: n}; break; }
+  if (!hit) { $('useTracked').classList.add('hidden'); return say('That role is no longer in your tracker. It may have moved to the Roles Archive.'); }
+  const r = (await readCells('Roles', `A${hit.row}:V${hit.row}`))[hit.row] || [];
+  const num = v => (v && typeof v === 'object' ? v.number : v);
+  tracked = {key: hit.key, row: hit.row, status: cellText(r[0]) || 'New', company: cellText(r[1]), title: cellText(r[2]),
+    overall: num(r[3]), cold: num(r[4]), warm: num(r[5]), rec: cellText(r[6]), fit: cellText(r[7]), gap: cellText(r[8]),
+    location: cellText(r[11]), link: cellText(r[17])};
+  $('company').value = tracked.company; $('title').value = tracked.title;
+  $('url').value = /^https:\/\//.test(tracked.link) ? tracked.link : '';
+  const a = $('fromLink');
+  if (/^https:\/\//.test(tracked.link)) { a.href = tracked.link; a.classList.remove('hidden'); } else a.classList.add('hidden');
+  $('useTracked').classList.remove('hidden');
+  say(`From your tracker, row ${hit.row}. ${tracked.title} at ${tracked.company}, ${tracked.status}, ${tracked.rec || 'not scored'}, overall ${tracked.overall ?? '–'}, cold ${tracked.cold ?? '–'}. ` +
+    'Paste the posting text below, then Evaluate for the full breakdown, or use the tracker\'s score to tailor right away. It is not added to your tracker again.');
+  $('posting').focus();
+}
+function useTracked() {
+  const posting = $('posting').value.trim();
+  if (!tracked) return;
+  if (!posting) { state('Paste the posting text first, so tailoring has it.', true); $('posting').focus(); return; }
+  const recKey = Object.keys(REC).find(k => REC[k] === tracked.rec) || '';
+  const ev = {scores: {overall: tracked.overall, cold: tracked.cold, warm: tracked.warm}, recommendation: recKey, fit_summary: tracked.fit, gap_note: tracked.gap,
+    filters: {}, maps: [], gaps: {bridgeable: [], provable: [], structural: []}, conditions: [], flags: [], culture: '', salary_ask: ''};
+  render(ev, {company: tracked.company, title: tracked.title, url: tracked.link, location: tracked.location, at: today(), trackKey: tracked.key, fromTracker: true,
+    track: `From your tracker, row ${tracked.row}. These are the tracker's scores. Evaluate scores it again for the full breakdown.`}, posting);
+  state('');
+  $('result').scrollIntoView({behavior: 'smooth'});
+}
+async function queueScore() {
+  if (!current || !current.meta.trackKey) return;
+  const {ev, meta} = current, s = ev.scores || {};
+  queue.scores = (queue.scores || []).filter(x => x.key !== meta.trackKey).concat({key: meta.trackKey, company: meta.company, title: meta.title,
+    overall: s.overall, cold: s.cold, warm: s.warm ?? null, recommendation: ev.recommendation, at: new Date().toISOString()});
+  $('scoreUpd').classList.add('hidden');
+  $('trackText').textContent = 'The next scheduled search writes this score to your tracker row. Status and My Notes stay as they are.';
+  await saveQueue();
 }
 
 async function loadDocs() {
@@ -803,7 +1113,8 @@ async function loadDocs() {
     clearTimeout(timer);
     docs = q.docs.map(d => Object.assign({id: d.id}, d.data())).filter(d => d.text);
     $('docState').textContent = '';
-  } catch (err) { clearTimeout(timer); $('docState').textContent = 'Could not read your saved documents.'; $('docState').className = 'err'; }
+  } catch (err) { $('profileBox').open = true; clearTimeout(timer); $('docState').textContent = 'Could not read your saved documents.'; $('docState').className = 'err'; }
+  docsLoaded = true;
   renderDocs();
 }
 async function loadRecent() {
@@ -816,7 +1127,7 @@ async function loadRecent() {
 async function loadQueue() {
   try {
     const snap = await db.doc('private/queue').get();
-    if (snap.exists) { const d = snap.data(); queue = {roles: Array.isArray(d.roles) ? d.roles.slice() : [], companies: Array.isArray(d.companies) ? d.companies.map(coItem).filter(c => c.name) : [], changes: Array.isArray(d.changes) ? d.changes.filter(c => c && c.name && ACTION_NOTE[c.action]) : [], updatedAt: d.updatedAt || '', pushedAt: d.pushedAt || ''}; }
+    if (snap.exists) { const d = snap.data(); queue = {roles: Array.isArray(d.roles) ? d.roles.slice() : [], companies: Array.isArray(d.companies) ? d.companies.map(coItem).filter(c => c.name) : [], changes: Array.isArray(d.changes) ? d.changes.filter(c => c && c.name && ACTION_NOTE[c.action]) : [], context: Array.isArray(d.context) ? d.context.filter(c => c && c.at) : [], scores: Array.isArray(d.scores) ? d.scores.filter(x => x && x.key) : [], updatedAt: d.updatedAt || '', pushedAt: d.pushedAt || ''}; }
   } catch (err) { /* empty queue */ }
   try { const t = await db.doc('private/inbox').get(); if (t.exists && /^trig_/.test(t.data().trigger_id || '')) inboxId = t.data().trigger_id; } catch (err) { /* make one on the next hand off */ }
   renderQueue();
@@ -863,7 +1174,7 @@ $('guideBody').addEventListener('click', async e => {
 });
 $('form').addEventListener('submit', evaluate);
 $('again').addEventListener('click', () => { force = true; $('dup').classList.add('hidden'); $('form').requestSubmit(); });
-$('clear').addEventListener('click', () => { for (const id of ['company','title','url','posting']) $(id).value = ''; state(''); $('dup').classList.add('hidden'); $('posting').focus(); });
+$('clear').addEventListener('click', () => { for (const id of ['company','title','url','posting']) $(id).value = ''; state(''); $('dup').classList.add('hidden'); tracked = null; $('fromTracker').classList.add('hidden'); $('posting').focus(); });
 $('addCo').addEventListener('click', async () => {
   const co = current && current.meta.company; if (!co) return;
   if (!queuedCo(co) && !(sheet && sheet.companies.has(norm(co)))) queue.companies.push({name: co, link: ''});
@@ -872,7 +1183,8 @@ $('addCo').addEventListener('click', async () => {
 });
 $('queueBody').addEventListener('click', async e => {
   const b = e.target.closest('button[data-t]'); if (!b) return;
-  if (b.dataset.t === 'role') queue.roles.splice(+b.dataset.i, 1); else if (b.dataset.t === 'ch') queue.changes.splice(+b.dataset.i, 1); else queue.companies.splice(+b.dataset.i, 1);
+  if (b.dataset.t === 'role') queue.roles.splice(+b.dataset.i, 1); else if (b.dataset.t === 'ch') queue.changes.splice(+b.dataset.i, 1);
+  else if (b.dataset.t === 'sc') queue.scores.splice(+b.dataset.i, 1); else queue.companies.splice(+b.dataset.i, 1);
   renderManage();
   await saveQueue();
 });
@@ -1074,13 +1386,72 @@ async function saveBase(file) {
   base = data; renderTailor();
 }
 function renderTailor() {
-  const ok = !!(current && current.posting);
-  $('tailorGo').disabled = $('letterGo').disabled = !ok || !base || !sample || !db || busy;
+  const ok = !!(current && current.posting), src = base || resumeDoc();
+  $('tailorGo').disabled = $('letterGo').disabled = !ok || !src || !sample || !db || busy;
+  $('ctxOpen').disabled = $('disputeOpen').disabled = !ok || !sample || !db || busy;
+  $('ctxGo').disabled = !sample || !db || busy;
   $('tailorNote').textContent = !db ? 'Sign in to tailor your resume.'
-    : !base ? 'Add your base resume as a Word file (.docx) to tailor it for this role. It is kept with your profile and is never changed; each tailored copy is a new file.'
+    : !src ? 'Add your resume to your profile above to tailor it for this role.'
     : !ok ? 'Tailoring needs the posting text, which this older evaluation did not keep. Score the posting again to tailor for it.'
-    : `Claude works from ${base.name} and uses only experience your profile confirms. The tailored resume comes back as a Word file with each edit as a tracked change to accept or reject. The cover letter is a new Word file in your resume's fonts and page setup, with its contact block.`;
+    : base ? `Claude works from ${base.name} and uses only experience your profile confirms. The tailored resume comes back as a Word file with each edit as a tracked change to accept or reject. The cover letter is a new Word file in your resume's fonts and page setup, with its contact block.`
+    : `Claude works from the resume in your profile (${src.name}) and uses only experience your profile confirms. The tailored resume comes back as a Word file with each edit as a tracked change to accept or reject, and the cover letter as a new Word file.`;
   $('baseLabel').firstChild.textContent = base ? 'Use a different base resume' : 'Add base resume (.docx)';
+}
+// ---- File names (Dec 8, 2026): MMDDYYYY First Last Company Resume.docx, or Cover
+const fileDate = () => { const d = new Date(); return pad(d.getMonth() + 1) + pad(d.getDate()) + d.getFullYear(); };
+const cleanName = s => String(s || '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+// The candidate's name: the first short line of the resume that reads as a name
+function personName(lines) {
+  for (const t of lines.filter(x => String(x).trim()).slice(0, 3)) {
+    const s = String(t).replace(/^#+\s*/, '').split(/\s[|\u2022\u00b7]\s|,/)[0].trim();
+    if (/^[A-Z][A-Za-z.'\u2019-]*(?: [A-Z][A-Za-z.'\u2019-]*){1,3}$/.test(s) && !/\b(resume|curriculum|vitae|summary|profile)\b/i.test(s))
+      return s === s.toUpperCase() ? s.toLowerCase().replace(/(^|[\s'-])([a-z])/g, (m, a, b) => a + b.toUpperCase()) : s;
+  }
+  return '';
+}
+function outName(paras, type) {
+  return [fileDate(), personName(paras.map(([, t]) => t)), cleanName(current.meta.company), type].filter(Boolean).join(' ') + '.docx';
+}
+// ---- The base resume: the Word file added here, or else the profile's resume text as a plain Word file
+const JSZIP = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+const resumeDoc = () => docs.find(d => d.kind === 'resume' && d.text);
+const xmlEsc = s => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+function plainDocx(text) {
+  const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const lines = String(text || '').replace(/\r/g, '').split('\n').map(l => l.replace(/\s+$/, ''));
+  const out = [];
+  for (const raw of lines) {
+    if (!raw.trim()) { if (out.length && out[out.length - 1] !== '') out.push(''); continue; }
+    out.push(raw);
+  }
+  while (out.length && out[out.length - 1] === '') out.pop();
+  const para = raw => {
+    if (raw === '') return '<w:p/>';
+    let t = raw.trim(), bold = false, bullet = false;
+    if (/^#{1,6}\s/.test(t)) { t = t.replace(/^#+\s*/, ''); bold = true; }
+    else if (/^[-*\u2022\u25aa\u25cf]\s+/.test(t)) { t = t.replace(/^[-*\u2022\u25aa\u25cf]\s+/, ''); bullet = true; }
+    else if (t.length <= 40 && /[A-Z]/.test(t) && t === t.toUpperCase()) bold = true;
+    t = t.replace(/\*\*(.+?)\*\*/g, '$1');
+    const ind = bullet ? '<w:ind w:left="360" w:hanging="360"/>' : '';
+    return `<w:p><w:pPr><w:spacing w:before="0" w:after="${bold ? 60 : 40}"/>${ind}</w:pPr><w:r>${bold ? '<w:rPr><w:b/></w:rPr>' : ''}<w:t xml:space="preserve">${xmlEsc((bullet ? '\u2022 ' : '') + t)}</w:t></w:r></w:p>`;
+  };
+  const doc = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n<w:document xmlns:w="${W}"><w:body>${out.map(para).join('')}` +
+    '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1080" w:right="1080" w:bottom="1080" w:left="1080" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>';
+  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n<w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="40" w:line="259" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults></w:styles>`;
+  const zip = new JSZip();
+  zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>');
+  zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+  zip.file('word/_rels/document.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
+  zip.file('word/styles.xml', styles);
+  zip.file('word/document.xml', doc);
+  return zip;
+}
+async function baseZip() {
+  await loadScript(JSZIP);
+  if (base) return JSZip.loadAsync(fromB64(base.b64));
+  const r = resumeDoc();
+  if (!r) throw new Error('Add your resume to your profile first.');
+  return plainDocx(r.text);
 }
 function resumeParas(xml) {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
@@ -1113,14 +1484,13 @@ function newNumbers(rep, known) {
   return (String(rep).match(/\d[\d,.]*%?/g) || []).map(n => n.replace(/[.,]$/, '')).filter(n => !known.includes(n));
 }
 async function tailorResume() {
-  if (!current || !current.posting || !base) return;
+  if (!current || !current.posting || !(base || resumeDoc())) return false;
   const st = $('tailorState'), say = (t, bad) => { st.textContent = t; st.className = bad ? 'err' : 'note'; };
   $('tailorList').classList.add('hidden'); $('tailorAgain').classList.add('hidden'); tailored = null;
   busy = true; ready(); renderTailor();
   try {
     say('Reading your base resume…');
-    await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js');
-    const zip = await JSZip.loadAsync(fromB64(base.b64));
+    const zip = await baseZip();
     const xml = await zip.file('word/document.xml')?.async('string');
     if (!xml) throw new Error('The base resume has no document text.');
     const paras = resumeParas(xml);
@@ -1143,8 +1513,7 @@ async function tailorResume() {
     if (!out.done.length) { say('No edits could be made' + (skipped.length ? '. ' + skipped.map(s => s.why).join('; ') + '.' : ', since Claude suggested no changes for this role.'), !!skipped.length); return; }
     zip.file('word/document.xml', out.xml);
     const data = await zip.generateAsync({type: 'blob', compression: 'DEFLATE'});
-    const clean = s => String(s || '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
-    tailored = {filename: ['Resume', clean(current.meta.company), clean(current.meta.title)].filter(Boolean).join(' - ') + '.docx', data};
+    tailored = {filename: outName(paras, 'Resume'), data};
     const ptext = new Map(paras), short = t => (t.length > 90 ? t.slice(0, 88) + '…' : t);
     const textOf = e => e.delete ? `Cut “${short(ptext.get(e.p) || '')}”` : `“${e.find}” to “${e.replace}”`;
     $('tailorList').innerHTML = out.done.map(e => `<li>${esc(textOf(e))}${e.why ? '<span class="note"> (' + esc(e.why) + ')</span>' : ''}</li>`).join('') +
@@ -1152,6 +1521,7 @@ async function tailorResume() {
     $('tailorList').classList.remove('hidden');
     say(`${out.done.length} tracked change${out.done.length > 1 ? 's' : ''} made.` + (obj.summary ? ' ' + String(obj.summary) : ''));
     await offerTailored();
+    return true;
   } catch (err) {
     if (err && err.code === 'rate_limited') say('Too many requests right now. Wait a minute and try again.', true);
     else say((err && err.message) || 'Tailoring failed.', true);
@@ -1228,14 +1598,13 @@ function letterPrompt(paras) {
   ].join('\n\n');
 }
 async function writeLetter() {
-  if (!current || !current.posting || !base) return;
+  if (!current || !current.posting || !(base || resumeDoc())) return false;
   const st = $('letterState'), say = (t, bad) => { st.textContent = t; st.className = bad ? 'err' : 'note'; };
   for (const id of ['letterPreview', 'letterAgain', 'letterCopy']) $(id).classList.add('hidden');
   letter = null; busy = true; ready();
   try {
     say('Reading your base resume…');
-    await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js');
-    const zip = await JSZip.loadAsync(fromB64(base.b64));
+    const zip = await baseZip();
     const xml = await zip.file('word/document.xml')?.async('string');
     if (!xml) throw new Error('The base resume has no document text.');
     const paras = resumeParas(xml);
@@ -1255,14 +1624,14 @@ async function writeLetter() {
       signature: sig && resumeText.includes(sig) ? sig : ''};
     zip.file('word/document.xml', letterXml(xml, contact, parts));
     const data = await zip.generateAsync({type: 'blob', compression: 'DEFLATE'});
-    const clean = s => String(s || '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
     const text = [parts.date, parts.company, parts.greeting, ...body, parts.closing, parts.signature].filter(Boolean).join('\n\n');
-    letter = {filename: ['Cover letter', clean(current.meta.company), clean(current.meta.title)].filter(Boolean).join(' - ') + '.docx', data, text};
+    letter = {filename: outName(paras, 'Cover'), data, text};
     $('letterPreview').textContent = text;
     for (const id of ['letterPreview', 'letterCopy']) $(id).classList.remove('hidden');
     const words = body.join(' ').split(/\s+/).length;
     say(`Letter written, about ${words} words.` + (dropped.length ? ` ${dropped.length} sentence${dropped.length > 1 ? 's were' : ' was'} left out for using a number your profile does not have.` : '') + ' Read it before you send it.');
     await offerFile(letter, st, 'letterAgain');
+    return true;
   } catch (err) {
     if (err && err.code === 'rate_limited') say('Too many requests right now. Wait a minute and try again.', true);
     else say((err && err.message) || 'Writing the letter failed.', true);
@@ -1331,6 +1700,14 @@ $('letterCopy').addEventListener('click', async () => {
   catch (err) { $('letterState').textContent = 'Copy was blocked by the browser.'; }
 });
 $('tailorGo').addEventListener('click', tailorResume);
+$('useTracked').addEventListener('click', useTracked);
+$('scoreUpd').addEventListener('click', queueScore);
+window.addEventListener('hashchange', openTracked);
+$('disputeOpen').addEventListener('click', () => openCtx('score'));
+$('ctxOpen').addEventListener('click', () => openCtx('rewrite'));
+$('ctxCancel').addEventListener('click', () => { $('ctxBox').classList.add('hidden'); });
+$('ctxGo').addEventListener('click', updateContext);
+$('ctxUndo').addEventListener('click', undoContext);
 $('tailorAgain').addEventListener('click', offerTailored);
 $('baseFile').addEventListener('change', async e => {
   const f = e.target.files && e.target.files[0]; e.target.value = '';
@@ -1348,10 +1725,10 @@ renderDocs();
   try { db = await claude.use('db'); } catch (err) { db = null; }
   try { mcp = await claude.use('mcp'); } catch (err) { mcp = null; }
   try { downloads = await claude.use('downloads'); } catch (err) { downloads = null; }
-  if (db) { loadDocs(); loadRecent(); loadBase(); await loadQueue(); }
-  else { $('docState').textContent = 'Sign in to load your saved documents.'; $('docState').className = 'err'; }
+  if (db) { loadDocs(); loadRecent(); loadBase(); await loadQueue(); loadRun(); }
+  else { renderRun(); $('docState').textContent = 'Sign in to load your saved documents.'; $('docState').className = 'err'; $('profileBox').open = true; }
   ready();
-  loadSheet();
+  if (/^#t-/.test(location.hash || '')) openTracked(); else loadSheet();
 })();
 }
 </script>

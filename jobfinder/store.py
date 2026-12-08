@@ -85,6 +85,26 @@ def upsert_roles(new_rows: list[dict]) -> list[dict]:
     return added
 
 
+def update_scores(updates: list[dict]) -> list[dict]:
+    """New scores from the workbench for roles already tracked. Only Overall,
+    Cold and Warm Score and Recommendation change. Returns the updates whose key
+    is in data/roles.csv."""
+    rows = read_roles()
+    by_key = {r["Dedup Key"]: r for r in rows}
+    done = []
+    for u in updates:
+        r = by_key.get(u["key"])
+        if r is None:
+            continue
+        r["Overall Score"], r["Cold Score"] = u["overall"], u["cold"]
+        r["Warm Score"] = "" if u.get("warm") is None else u["warm"]
+        r["Recommendation"] = u["recommendation"]
+        done.append(u)
+    if done:
+        _write(ROLES, ROLE_COLUMNS, rows)
+    return done
+
+
 def read_runs() -> list[dict]:
     return _read(RUNS, RUN_COLUMNS)
 

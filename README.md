@@ -118,7 +118,7 @@ and runs that failed whenever the computer went to sleep.
   or for going quiet, show at the top with the reason. Dismiss hides one on that
   browser.
 
-### Evaluate a Posting page
+### Job Search Workbench
 - **Paste any posting and Claude scores it** with the same rubric and profile
   as a scheduled run, so the scores compare.
 - **Duplicates caught before scoring.** A role already in the tracker or already
@@ -149,10 +149,17 @@ and runs that failed whenever the computer went to sleep.
 - **Manage companies without the spreadsheet.** Find a company and star it,
   pause or resume its searches, or remove it. A pause or removal counts in the
   very next search, which also updates the tracker.
+- **Run a search now.** One click starts the same search the schedule runs,
+  about a minute later, and takes the queue with it. Only one search runs at a
+  time: a search that finds another running stops and says so.
 
 ### Reuse
 - **Everything personal lives in one profile folder.** A new job seeker copies the
   template and edits text files.
+- **More than one job seeker.** Each profile keeps its own documents, filters,
+  history and tracker apart from every other. A one time scan can keep a
+  person's documents on one PC and out of git, and the public export's privacy
+  check covers every profile.
 - **A fictional example profile** ships with the public version, so the whole
   pipeline can be tried without personal data.
 
@@ -257,17 +264,17 @@ of `companies.toml`. Without a Sheet, `data/roles.csv` is the tracker and
   dashboard
 - [x] Companies section on the dashboard (favorites first, filter and find)
 - [ ] Settings editable from the tracker (filters, run times)
-- [x] Evaluate a Posting page (paste a posting, check for duplicates, queue the
+- [x] Job Search Workbench, named Evaluate a Posting until Dec 8 (paste a posting, check for duplicates, queue the
   role and any new company for the next run)
-- [x] View profile documents on the evaluate page (open any saved document and
+- [x] View profile documents on the workbench (open any saved document and
   read the text scoring uses)
 - [x] Add a company by name or careers link from the dashboard (a form on the
-  evaluate page; the next run looks up the job feed)
-- [x] Tailored resume per role as Word tracked changes (on the evaluate page,
+  workbench; the next run looks up the job feed)
+- [x] Tailored resume per role as Word tracked changes (on the workbench,
   from a base .docx, only when clicked)
 - [x] Cover letter per role as a Word file (same page, same base resume)
 - [x] Star, pause, resume and remove companies from the dashboard's link (on the
-  evaluate page; the next search applies them)
+  workbench; the next search applies them)
 - [x] Roles Archive tab (old Ignored, Passed, Rejected and Closed roles move off
   the Roles tab once a day; they still count as worked through)
 - [x] Automated tests for the pipeline, the tracker sync and both pages
@@ -284,26 +291,59 @@ of `companies.toml`. Without a Sheet, `data/roles.csv` is the tracker and
 - [x] Quiet Workday companies (no title match in `workday_quiet_days`, 21) are
   read about once a day
 - [x] Workday refresh in batches (`workday_batch`, 0 for all), most overdue first
+- [x] Tailor a tracked role: each role on the dashboard has a Tailor link that
+  opens the workbench with the role filled in; paste the posting once, then
+  tailor from the tracker's score or score it again. It is never added twice
+- [x] A new score for a tracked role can go back to the tracker: the next run
+  writes Overall, Cold and Warm Score and Recommendation, never Status or My Notes
+- [x] Profiles: each job seeker's documents, filters, history and tracker kept
+  apart (`--profile NAME` before any command); every profile searches the main
+  Companies tab
+- [x] Add a profile from documents: a Claude session on the home PC drafts the
+  filters from the resume for a yes, makes the tracker Sheet, then scans every
+  searched company for the last 7 days
+- [x] One time scans, with documents kept on the home PC and out of git
+- [x] Disable, enable or remove a profile (remove asks before deleting anything
+  and names the tracker to delete)
+- [x] The public export's check for personal details covers every profile, and
+  refuses to run if a profile has not listed its own
+- [x] Run a search now from the workbench: a search starts about a minute later
+  and takes the queue with it
+- [x] One search at a time: each search takes a lock first, and a search that
+  finds one running stops and says so; its companies catch up next run
 
 ## Backlog
 Planned improvements, roughly in order. Runs still never apply to jobs or contact anyone.
 
-1. **Several profiles in one install.** Define more than one job seeker against
-   the same app, each with its own filters, companies and history, and show each
-   profile's roles in its own tab.
-2. **Run times set by the job seeker.** Add, remove and change the times searches
+1. **Profiles, the rest.** Profiles, adding one, one time scans, disable and
+   remove are done. Still to come:
+   - **Scheduled searches for every enabled profile,** one profile after another,
+     sharing one read of the job feeds.
+   - **A dashboard and workbench for each profile,** so its documents, queue and
+     inbox stay its own, and Run now works for it too.
+   - **Share a profile's tracker with its job seeker.** One link that stays the
+     same as scans add roles. With edit access, the Status and My Notes they set
+     reach the next run, as they do for the main profile.
+   - **A company list per profile.** Later. For now every profile searches the
+     main Companies tab.
+2. **Tailor from the dashboard without pasting.** After Tailor on the dashboard,
+   the workbench opens with the whole role filled in, the posting text
+   included. "Use the tracker's score" tailors at once: no paste and no new
+   score. When the text is not at hand, the page gets it from the role's link
+   instead of asking for it.
+3. **Run times set by the job seeker.** Add, remove and change the times searches
    run, up to 10 a day.
-3. **LinkedIn and Indeed.** Possible future sources, tracked here. Both refuse
+4. **LinkedIn and Indeed.** Possible future sources, tracked here. Both refuse
    automated searches today, so they come in only through access the sites
    allow, such as an official partner program.
 
 Optional, to make the Workday refresh faster or lighter if it still runs long:
 
-4. **Workday on its own schedule.** The home PC's refresh runs on its own clock
+5. **Workday on its own schedule.** The home PC's refresh runs on its own clock
    instead of just before each search. Searches take whatever the cache holds;
    each company keeps its own window, so a company read after a search is
    caught up by the next one.
-5. **Several Workday servers at once.** Companies sit on different Workday
+6. **Several Workday servers at once.** Companies sit on different Workday
    servers; read one company at a time per server, a few servers in parallel,
    with the same gentle pace on each.
 

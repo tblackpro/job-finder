@@ -1,6 +1,6 @@
 """Run the two pages in a headless browser with a stand-in runtime.
 
-The dashboard and the Evaluate a Posting page run inside Claude, which gives
+The dashboard and the Job Search Workbench run inside Claude, which gives
 them their data (the tracker Sheet, a private store, Claude itself). Here a
 small stand-in gives them fictional data instead, a test script clicks and
 types, and the results come back as JSON in the page. Edge or Chrome runs
@@ -191,25 +191,25 @@ def dashboard(data: dict | None = None) -> str:
     return head + src + "</body></html>"
 
 
-# ------------------------------------------------------------ evaluate page
+# ------------------------------------------------------------ workbench
 EVAL_RUNTIME = r"""<script>
 document.documentElement.dataset.theme = 'light';
 const FAKE = __DATA__;
 window.__calls = {sample: [], tools: [], saved: [], db: []};
 const snap = (exists, data, id) => ({exists, id, data: () => data});
-const store = {docs: FAKE.docs.slice(), evals: FAKE.evals.slice(), queue: FAKE.queue, base: FAKE.base, inbox: FAKE.inbox};
+const store = {docs: FAKE.docs.slice(), evals: FAKE.evals.slice(), queue: FAKE.queue, base: FAKE.base, inbox: FAKE.inbox, runnow: FAKE.runnow};
 const fakeDb = {
   doc(p) { return {
-    async get() { const v = {'private/queue': store.queue, 'private/baseResume': store.base, 'private/inbox': store.inbox}[p];
+    async get() { const v = {'private/queue': store.queue, 'private/baseResume': store.base, 'private/inbox': store.inbox, 'private/runnow': store.runnow}[p];
                   return snap(!!v, v); },
     async set(v) { __calls.db.push(p); if (p === 'private/queue') store.queue = JSON.parse(JSON.stringify(v));
-                   if (p === 'private/baseResume') store.base = v; if (p === 'private/inbox') store.inbox = v; } }; },
+                   if (p === 'private/baseResume') store.base = v; if (p === 'private/inbox') store.inbox = v; if (p === 'private/runnow') store.runnow = JSON.parse(JSON.stringify(v)); } }; },
   collection(p) {
     const list = p.includes('docs') ? store.docs : store.evals;
     const q = { async get() { return {docs: list.map((d, i) => ({id: d.id || 'e' + i, data: () => d}))}; },
                 orderBy() { return q; }, limit() { return q; },
                 async add(v) { list.unshift(v); return {id: 'new' + list.length}; },
-                doc(id) { return {async update() {}, async delete() {}}; } };
+                doc(id) { return {async update(v) { __calls.db.push({update: id, v}); }, async delete() { __calls.db.push({del: id}); }}; } };
     return q; } };
 // The tracker Sheet: rows by number, columns A to V (Roles) or A to J (Companies)
 function readRange(sheet, range) {
@@ -228,7 +228,9 @@ const fakeMcp = {
   } };
 const fakeSample = async (prompt, opts) => {
   __calls.sample.push(prompt.slice(0, 200));
-  const kind = /You tailor a resume/.test(prompt) ? 'tailor' : /You write a cover letter/.test(prompt) ? 'letter' : 'score';
+  const kind = /You tailor a resume/.test(prompt) ? 'tailor' : /You write a cover letter/.test(prompt) ? 'letter'
+    : /You update a job seeker's/.test(prompt) ? 'context'
+    : (FAKE.replies.rescore && __calls.sample.some(p => /You update a job seeker's/.test(p))) ? 'rescore' : 'score';
   return {text: FAKE.replies[kind] || '{}'};
 };
 const fakeDownloads = { async save(f) {
@@ -244,6 +246,19 @@ def evaluate_page(fake: dict) -> str:
     src = (REPO / "dashboard" / "evaluate.html").read_text(encoding="utf-8")
     rt = EVAL_RUNTIME.replace("__DATA__", json.dumps(fake))
     return src.replace("<head>", "<head>\n" + rt + "<!--TEST-->", 1)
+
+
+def tag(key: str) -> str:
+    """The short tag the dashboard's Tailor link gives a Dedup Key (FNV-1a, base 36)."""
+    h = 0x811c9dc5
+    for ch in key.lstrip("'"):
+        h = ((h ^ ord(ch)) * 0x01000193) & 0xFFFFFFFF
+    digits, out = "0123456789abcdefghijklmnopqrstuvwxyz", ""
+    while True:
+        h, r = divmod(h, 36)
+        out = digits[r] + out
+        if not h:
+            return out
 
 
 def resume_docx() -> bytes:
@@ -303,7 +318,7 @@ def fake_state(**over) -> dict:
              3: ["Interviewing", "Tallgrass Finance", "Group Product Manager"] + [None] * 18 + ["tallgrass finance|group product manager|remote"]}
     cos = ["Northwind Pay", "Brightledger", "Quillstone", "Cobalt Systems", "Fernhill Bank"]
     companies = {i + 2: [c, c != "Cobalt Systems"] + [None] * 7 + [c == "Fernhill Bank"] for i, c in enumerate(cos)}
-    st = {"docs": docs, "evals": [], "queue": None, "inbox": None,
+    st = {"docs": docs, "evals": [], "queue": None, "inbox": None, "runnow": None,
           "base": {"name": "Resume.docx", "b64": base64.b64encode(resume_docx()).decode()},
           "sheet": {"Roles": roles, "Companies": companies}, "replies": {}}
     st.update(over)

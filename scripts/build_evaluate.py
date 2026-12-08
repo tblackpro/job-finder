@@ -1,6 +1,6 @@
 """Put evaluator/rubric.md and evaluator/schema.json into dashboard/evaluate.html.
 
-The Evaluate a Posting page carries the rubric and the output schema in its
+The Job Search Workbench carries the rubric and the output schema in its
 own code, so it scores by the same rules as the scheduled runs. Run this after
 changing either file, then republish the page. The export runs it too.
 

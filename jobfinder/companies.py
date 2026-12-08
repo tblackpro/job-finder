@@ -19,7 +19,7 @@ own (Last Searched, Readable, Run Note, ATS and Board for rows it found, Searche
 only when it turns a failing company off) into out/companies_writeback.json. The
 session applies them, then `companies written` marks them done. Company,
 Curated Filter, Notes and Favorite are never written for existing rows, except
-what the user queued on the Evaluate a Posting page (see inbox.py): Favorite and
+what the user queued on the Job Search Workbench (see inbox.py): Favorite and
 Searched for a star, pause or resume, and deleting the row for a remove. Those
 count from the run that reads the queue, and the snapshot follows the deletions.
 """
@@ -29,7 +29,7 @@ import datetime as dt
 import json
 from pathlib import Path
 
-from .config import DATA, OUT
+from .config import MAIN_DATA as DATA, MAIN_OUT as OUT   # shared: the main Companies tab
 from .discover import LABELS, SUPPORTED, discover
 from .filters import normalize
 
@@ -131,7 +131,7 @@ def merge(toml_companies: list[dict], snap: dict | None = None, found: dict | No
         if rec and rec.get("company") and _matches(rec, r):
             out.append(dict(rec["company"], name=r["name"], sheet_only=True,
                             enabled=_searched(r.get("searched")) and k not in off))
-    # Pause, resume and remove asked for on the evaluate page count from this run on
+    # Pause, resume and remove asked for on the workbench count from this run on
     acts = _queued_actions()
     for c in out:
         a = acts.get(key(c["name"]), {}).get("search")
@@ -144,8 +144,11 @@ def merge(toml_companies: list[dict], snap: dict | None = None, found: dict | No
 
 def _queued_actions() -> dict[str, dict]:
     """Company key -> {"favorite": star|unstar, "search": pause|resume|remove} from the inbox."""
+    from .config import IS_MAIN
     from .inbox import ACTIONS, queued_changes
     out: dict[str, dict] = {}
+    if not IS_MAIN:             # only the main profile's workbench changes the Companies tab
+        return out
     for ch in queued_changes():
         out.setdefault(key(ch["name"]), {})[ACTIONS[ch["action"]]] = ch["action"]
     return out
@@ -591,7 +594,7 @@ def plan_writeback(toml_companies: list[dict], log=print) -> dict | None:
     seen = set(snap.get("seen", []))
     last = max(r["row"] for r in snap["rows"] if r.get("row"))
     new = [c for c in toml_companies if key(c["name"]) not in seen]
-    # Companies queued on the Evaluate a Posting page: name-only rows, looked up next run
+    # Companies queued on the Job Search Workbench: name-only rows, looked up next run
     from .inbox import queued_companies
     have = seen | {key(c["name"]) for c in toml_companies}
     for q in queued_companies():
@@ -599,7 +602,7 @@ def plan_writeback(toml_companies: list[dict], log=print) -> dict | None:
         if key(name) not in have:
             have.add(key(name))
             # A queued careers link goes in Board or Host, where discover looks for it
-            new.append({"name": name, "enabled": True, "ats": None, "note": "Added from the evaluate page",
+            new.append({"name": name, "enabled": True, "ats": None, "note": "Added from the workbench",
                         "inbox": True, "host": q["link"] or None})
     appended, appended_off = [], []
     if new:
@@ -635,7 +638,7 @@ def plan_writeback(toml_companies: list[dict], log=print) -> dict | None:
     if appends:
         updates.append(appends)
 
-    # Company changes asked for on the evaluate page: Favorite (J) and Searched (B)
+    # Company changes asked for on the workbench: Favorite (J) and Searched (B)
     # cells, then removed rows, last and bottom up so no other edit's row moves
     acts = _queued_actions()
     changes, cells_ch, removes = [], [], []
@@ -671,7 +674,7 @@ def plan_writeback(toml_companies: list[dict], log=print) -> dict | None:
         "changes": changes,
         "summary": f"{sum(len(u) for u in updates)} edits in {len(updates)} updates; "
                    f"{len(record)} rows changed; {len(appended)} rows added"
-                   + (f"; {len(changes)} company changes from the evaluate page" if changes else ""),
+                   + (f"; {len(changes)} company changes from the workbench" if changes else ""),
     }
     _save(WRITEBACK, plan)
     log(f"Companies tab writeback: {plan['summary']} (out/companies_writeback.json)")
@@ -700,7 +703,7 @@ def mark_written(log=print) -> int:
             snap["rows"].append({"row": last + i, "name": name, "searched": name not in plan.get("appended_off", []),
                                  "ats": None, "board": None})
         snap["seen"] = sorted(set(snap.get("seen", [])) | {key(n) for n in plan["appended"]})
-    # Company changes from the evaluate page: the snapshot follows the Sheet, so a run
+    # Company changes from the workbench: the snapshot follows the Sheet, so a run
     # that skips reading the tab still has the right rows (removed rows shift the rest up)
     for ch in plan.get("changes", []):
         for r in snap["rows"]:

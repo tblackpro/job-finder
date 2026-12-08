@@ -1,5 +1,5 @@
 """The Companies tab decides who is searched: pull, merge, failures, the
-writeback a run plans, the changes queued on the evaluate page, feed lookup."""
+writeback a run plans, the changes queued on the workbench, feed lookup."""
 import json
 import unittest
 from unittest import mock

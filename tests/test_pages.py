@@ -1,7 +1,8 @@
-"""The dashboard and the Evaluate a Posting page, driven in a headless browser
-with fictional data (see tests/pages.py). What the evaluate page hands to the
+"""The dashboard and the Job Search Workbench, driven in a headless browser
+with fictional data (see tests/pages.py). What the workbench hands to the
 next run is read back with the run's own parser, so the two cannot drift."""
 import base64
+import datetime as dt
 import io
 import json
 import re
@@ -10,7 +11,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from tests import pages
-from tests.sandbox import Sandbox
+from tests.sandbox import EXAMPLE, Sandbox
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
@@ -72,6 +73,7 @@ class Dashboard(unittest.TestCase):
         T.out.runs = T.$$('tbody[data-draw="runsBody"] tr').length;
         T.out.stale = T.$$('tbody[data-draw="runsBody"] tr').map(r => r.textContent).filter(t => t.includes('hours old')).length;
         T.out.trackerLinks = T.$$('a.jd-tracker-link').map(a => a.textContent.trim());
+        T.out.tailor = T.$$('a.jd-tailor').map(a => a.getAttribute('href'));
         const notes = () => T.$$('[data-draw="notices"] li').map(li => li.textContent);
         T.out.noticesShown = !T.$('#notices').hidden; T.out.notices = notes();
         T.set('#jd-co-show', 'off'); T.out.coOff = T.text('#jd-co-count');
@@ -136,7 +138,14 @@ class Dashboard(unittest.TestCase):
     def test_runs_and_links(self):
         self.assertEqual(self.out["runs"], 5)
         self.assertEqual(self.out["stale"], 1)
-        self.assertEqual(self.out["trackerLinks"][:2], ["Evaluate a posting ↗", "Open tracker ↗"])
+        self.assertEqual(self.out["trackerLinks"][:2], ["Job Search Workbench ↗", "Open tracker ↗"])
+
+    def test_tailor_link_opens_the_role_on_the_evaluate_page(self):
+        keys = [r["Dedup Key"] for r in pages.dash_data()["roles"]]
+        want = {"YOUR_EVALUATOR_URL#t-" + pages.tag(k) for k in keys}
+        self.assertTrue(self.out["tailor"])
+        self.assertEqual(len(self.out["tailor"]), self.out["afterClear"], "one per role shown")
+        self.assertLessEqual(set(self.out["tailor"]), want)
 
 
 class DashboardPaging(unittest.TestCase):
@@ -187,6 +196,7 @@ class EvaluatePage(unittest.TestCase):
         js = r"""
         await T.until(() => T.text('#trkState').startsWith('Tracker read'), 'tracker read');
         T.out.trk = T.text('#trkState'); T.out.profile = T.text('#profileSum'); T.out.docs = T.text('#docList');
+        T.out.panelOpen = T.$('#profileBox').open; T.out.trkInSummary = !!T.$('#profileBox > summary #trkState');
         // Reopen a saved evaluation: tailoring is offered for it (the Dec 8 fix)
         T.click('#recentBody tr.pick');
         T.out.rec = T.text('#rec'); T.out.tailorDisabled = T.$('#tailorGo').disabled; T.out.letterDisabled = T.$('#letterGo').disabled;
@@ -215,6 +225,8 @@ class EvaluatePage(unittest.TestCase):
         out = run_page(self, pages.evaluate_page(st), js)
         self.assertEqual(out["trk"], "Tracker read with 2 roles, 5 companies and 2 roles you worked.")
         self.assertIn("3 documents", out["profile"])
+        self.assertFalse(out["panelOpen"], "with documents saved, the profile starts closed")
+        self.assertTrue(out["trkInSummary"], "the tracker line sits in the profile summary")
         self.assertIn("background.txt", out["docs"])
         self.assertEqual(out["rec"], "Apply")
         self.assertFalse(out["tailorDisabled"], "a reopened evaluation can be tailored")
@@ -237,6 +249,36 @@ class EvaluatePage(unittest.TestCase):
         self.assertEqual(sorted((c["name"], c["action"]) for c in box["changes"]),
                          [("Brightledger", "star"), ("Fernhill Bank", "unstar"), ("Northwind Pay", "remove"),
                           ("Quillstone", "pause")])
+
+    def test_run_a_search_now(self):
+        js = r"""
+        await T.until(() => T.text('#trkState').startsWith('Tracker read'), 'tracker read');
+        T.$('#runNow').click();
+        await T.until(() => T.text('#runState').includes('Almost ready'), 'task made');
+        T.out.made = T.text('#runState');
+        T.out.tools0 = __calls.tools.filter(c => c.server !== 'Claude Docs');
+        store.runnow.ready = true;   // Claude adds the repository and connectors once
+        T.$('#runNow').click();
+        await T.until(() => T.text('#runState').includes('Search requested'), 'search asked for');
+        T.out.asked = T.text('#runState'); T.out.boxShown = !T.$('#runBox').classList.contains('hidden');
+        T.out.tools1 = __calls.tools.filter(c => c.server !== 'Claude Docs');
+        """
+        out = run_page(self, pages.evaluate_page(pages.fake_state()), js)
+        made = out["tools0"]
+        self.assertEqual([c["tool"] for c in made], ["create_trigger", "update_trigger"])
+        self.assertEqual(made[0]["args"]["name"], "Job finder run now")
+        self.assertIn("config/search_run.md", made[0]["args"]["prompt"])
+        self.assertIn('"Run now"', made[0]["args"]["prompt"])
+        self.assertEqual(made[1]["args"], {"trigger_id": "trig_TEST0001", "enabled": False}, "made disabled, so it never runs unfinished")
+        last = out["tools1"][-1]
+        self.assertEqual(last["tool"], "update_trigger")
+        self.assertTrue(last["args"]["enabled"])
+        self.assertEqual(last["args"]["trigger_id"], "trig_TEST0001")
+        when = dt.datetime.fromisoformat(last["args"]["run_once_at"].replace("Z", "+00:00"))
+        ahead = (when - dt.datetime.now(dt.timezone.utc)).total_seconds()
+        self.assertTrue(30 < ahead < 180, ahead)
+        self.assertIn("20 to 40 minutes", out["asked"])
+        self.assertTrue(out["boxShown"], "the confirmation is a visible notice")
 
     def test_duplicate_check_then_a_fresh_evaluation(self):
         ev = dict(pages.evaluation("Brightledger", "Director of Product, Lending", "apply_with_conditions"),
@@ -279,6 +321,63 @@ class EvaluatePage(unittest.TestCase):
         rows = SB.jf.inbox.role_rows(SB.jf.pipeline.now_local())
         self.assertEqual(rows[0]["Salary"], "$200,000 to $240,000")
 
+    def test_a_role_from_the_tracker_is_tailored_and_its_new_score_queued(self):
+        key = "northwind pay|director of product money movement|remote"
+        st = pages.fake_state(replies={"score": json.dumps(dict(pages.evaluation(rec="apply_with_conditions"),
+                                                                scores={"overall": 9.0, "cold": 7.1, "warm": 9.2}))})
+        row = st["sheet"]["Roles"][2]
+        row[7], row[11], row[17] = "Leads payouts teams.", "Remote (US)", "https://example.com/jobs/nw"
+        js = r"""
+        await T.until(() => T.text('#trkState').startsWith('Tracker read'), 'tracker read');
+        // A company name that holds the tracked one is the same company (Cardinal Health, Dec 8)
+        T.set('#company', 'Northwind Pay (Money Movement Group)', 'input'); T.set('#title', 'Director of Product, Money Movement', 'input');
+        T.set('#posting', 'Same posting again. '.repeat(20), 'input'); T.$('#form').requestSubmit();
+        await T.until(() => !T.$('#dup').classList.contains('hidden'), 'duplicate notice');
+        T.out.dup = T.text('#dupText'); T.set('#posting', '', 'input');
+        location.hash = '#t-__TAG__';
+        await T.until(() => !T.$('#fromTracker').classList.contains('hidden'), 'from tracker');
+        T.out.from = T.text('#fromText');
+        T.out.fields = [T.$('#company').value, T.$('#title').value, T.$('#url').value, T.$('#fromLink').href];
+        T.click('#useTracked'); T.out.noPosting = T.text('#status');
+        T.set('#posting', __POSTING__, 'input'); T.click('#useTracked');
+        T.out.rec = T.text('#rec'); T.out.nums = T.text('#nums'); T.out.track = T.text('#trackText');
+        T.out.colsHidden = T.$('#cols').classList.contains('hidden');
+        T.out.updHidden0 = T.$('#scoreUpd').classList.contains('hidden');
+        T.out.tailorDisabled = T.$('#tailorGo').disabled;
+        T.$('#form').requestSubmit();
+        await T.until(() => T.text('#status') === 'Done.', 'scoring');
+        T.out.calls = __calls.sample.length; T.out.rec2 = T.text('#rec'); T.out.track2 = T.text('#trackText');
+        T.out.updHidden1 = T.$('#scoreUpd').classList.contains('hidden');
+        T.click('#scoreUpd');
+        await T.until(() => T.text('#queueState').includes('Handed'), 'hand off');
+        T.out.track3 = T.text('#trackText'); T.out.queue = T.text('#queueBody');
+        T.out.tools = __calls.tools.filter(c => c.server !== 'Claude Docs');
+        """.replace("__TAG__", pages.tag(key)).replace("__POSTING__", json.dumps(POSTING))
+        out = run_page(self, pages.evaluate_page(st), js)
+        self.assertTrue(out["dup"].startswith("This role is already in your tracker, row 2"))
+        self.assertTrue(out["from"].startswith("From your tracker, row 2. Director of Product, Money Movement at Northwind Pay, "
+                                               "Applied, Apply, overall 8.6, cold 6.8."), out["from"])
+        self.assertIn("not added to your tracker again", out["from"])
+        self.assertEqual(out["fields"], ["Northwind Pay", "Director of Product, Money Movement",
+                                         "https://example.com/jobs/nw", "https://example.com/jobs/nw"])
+        self.assertIn("Paste the posting text first", out["noPosting"])
+        self.assertEqual(out["rec"], "Apply")
+        self.assertIn("8.6", out["nums"])
+        self.assertTrue(out["track"].startswith("From your tracker, row 2."))
+        self.assertTrue(out["colsHidden"], "the tracker has no breakdown to show")
+        self.assertTrue(out["updHidden0"], "the tracker's own score is not sent back")
+        self.assertFalse(out["tailorDisabled"], "tailoring works from the tracker's score")
+        self.assertEqual(out["calls"], 1, "a tracked role is scored without the duplicate stop")
+        self.assertEqual(out["rec2"], "Apply with conditions")
+        self.assertTrue(out["track2"].startswith("Already in your tracker, so it was not added again."))
+        self.assertFalse(out["updHidden1"], "a new score can be sent to the tracker")
+        self.assertIn("writes this score to your tracker row", out["track3"])
+        self.assertIn("new score for your tracker, overall 9", out["queue"])
+        box, _ = inbox_from(out)
+        self.assertEqual(box["roles"], [], "the role is never queued again")
+        self.assertEqual(box["scores"], [{"key": key, "overall": 9.0, "cold": 7.1, "warm": 9.2,
+                                          "recommendation": "apply_with_conditions"}])
+
     def test_tailored_resume_and_cover_letter_word_files(self):
         tailor = {"summary": "Leads with payments.", "edits": [
             {"p": 3, "find": "Product leader", "replace": "Payments product leader", "why": "lead with payments"},
@@ -313,8 +412,8 @@ class EvaluatePage(unittest.TestCase):
         self.assertIn("Not made, because adds 9,000", notes)
         self.assertIn("not found in that paragraph", notes)
         names = [s["filename"] for s in out["saved"]]
-        self.assertEqual(names, ["Resume - Northwind Pay - Director of Product, Money Movement.docx",
-                                 "Cover letter - Northwind Pay - Director of Product, Money Movement.docx"])
+        day = dt.date.today().strftime("%m%d%Y")
+        self.assertEqual(names, [f"{day} Alex Rivera Northwind Pay Resume.docx", f"{day} Alex Rivera Northwind Pay Cover.docx"])
 
         # The tracked changes: accepting them gives the tailored text, rejecting gives the original back
         doc = self.document(out["saved"][0]["b64"])
@@ -344,6 +443,93 @@ class EvaluatePage(unittest.TestCase):
         self.assertIn("I launched instant payouts used by 4,000 merchants.", lp)
         self.assertEqual(lp[-2:], ["Sincerely,", "Alex Rivera"])
         self.assertIsNotNone(letter_doc.find(f".//{W}sectPr"), "page setup kept")
+
+    def test_profile_resume_is_the_base_when_no_word_file_was_added(self):
+        tailor = {"summary": "s", "edits": [{"p": 0, "find": "Alex Rivera", "replace": "Alex J. Rivera", "why": "x"}]}
+        st = pages.fake_state(base=None, replies={"tailor": json.dumps(tailor)},
+                              evals=[{"ev": pages.evaluation(), "posting": POSTING, "savedAt": "2026-12-07T15:00:00Z",
+                                      "meta": {"company": "Northwind Pay", "title": "Director of Product, Money Movement",
+                                               "location": "Remote (US)", "at": "2026-12-07", "url": ""}}])
+        js = r"""
+        await T.until(() => T.$('#recentBody tr.pick'), 'recent');
+        T.click('#recentBody tr.pick');
+        await T.until(() => !T.$('#tailorGo').disabled, 'tailor offered without a Word file');
+        T.out.note = T.text('#tailorNote');
+        T.click('#tailorGo');
+        await T.until(() => __calls.saved.length >= 1 || /failed|could not|No edits/i.test(T.text('#tailorState')), 'tailoring');
+        T.out.state = T.text('#tailorState'); T.out.saved = __calls.saved;
+        """
+        out = run_page(self, pages.evaluate_page(st), js)
+        self.assertIn("the resume in your profile (resume.docx)", out["note"])
+        self.assertEqual(len(out["saved"]), 1, out["state"])
+        day = dt.date.today().strftime("%m%d%Y")
+        self.assertEqual(out["saved"][0]["filename"], f"{day} Alex Rivera Northwind Pay Resume.docx")
+        doc = self.document(out["saved"][0]["b64"])
+        rejected = [p for p in self.paragraphs(doc, accept=False) if p]
+        resume = (EXAMPLE / "resume.md").read_text(encoding="utf-8")
+        self.assertEqual(rejected[0], "Alex Rivera, Resume (fictional example)", "markdown heading marks dropped")
+        self.assertTrue(any(p.startswith("• ") for p in rejected), "bullets kept as bullets")
+        self.assertEqual(len(rejected), len([ln for ln in resume.splitlines() if ln.strip()]))
+
+    def test_dispute_score_updates_the_brief_queue_and_score(self):
+        ctx = {"summary": "Added that you owned the payouts roadmap.",
+               "add": ["Owned the instant payouts roadmap end to end.", "Managed 73 engineers."],   # a new number: refused
+               "replace": [{"find": "not in the brief", "replace": "x"}]}
+        better = dict(pages.evaluation(), scores={"overall": 9.1, "cold": 7.4, "warm": 9.2})
+        tailor = {"summary": "s", "edits": [{"p": 3, "find": "Product leader", "replace": "Payments product leader", "why": "x"}]}
+        st = pages.fake_state(replies={"context": json.dumps(ctx), "rescore": json.dumps(better), "tailor": json.dumps(tailor)},
+                              evals=[{"ev": pages.evaluation(), "posting": POSTING, "savedAt": "2026-12-07T15:00:00Z",
+                                      "meta": {"company": "Northwind Pay", "title": "Director of Product, Money Movement",
+                                               "location": "Remote (US)", "at": "2026-12-07", "url": ""}}])
+        js = r"""
+        await T.until(() => T.text('#trkState').startsWith('Tracker read'), 'tracker read');
+        T.click('#recentBody tr.pick');
+        await T.until(() => !T.$('#disputeOpen').disabled, 'dispute offered');
+        T.click('#disputeOpen');
+        T.out.what = T.$('#ctxWhat').classList.contains('hidden');
+        T.click('#ctxGo'); T.out.empty = T.text('#ctxState');
+        T.set('#ctxText', 'I owned the payouts roadmap myself, not as part of a wider team.', 'input');
+        T.click('#ctxGo');
+        await T.until(() => /Score now|failed/.test(T.text('#ctxScore')), 'score again');
+        T.out.summary = T.text('#ctxSummary'); T.out.changes = T.$$('#ctxChanges li').map(li => li.textContent);
+        T.out.score = T.text('#ctxScore'); T.out.nums = T.text('#nums');
+        T.out.updates = __calls.db.filter(d => d.update);
+        await T.until(() => T.text('#queueState').includes('Handed'), 'hand off');
+        T.out.tools = __calls.tools.filter(c => c.server !== 'Claude Docs');
+        // Then the rewrite: the same box, resume only
+        T.click('#ctxOpen');
+        T.out.what2 = T.$('#ctxWhat').classList.contains('hidden');
+        T.set('#ctxText', 'I owned the payouts roadmap myself.', 'input');
+        T.click('#ctxGo');
+        await T.until(() => __calls.saved.length >= 1 || /failed|could not|No edits/i.test(T.text('#tailorState')), 'rewrite');
+        T.out.saved = __calls.saved.map(s => s.filename);
+        T.click('#ctxUndo'); await T.wait(100);
+        T.out.undone = T.text('#ctxSummary');
+        T.out.updates2 = __calls.db.filter(d => d.update).length;
+        """
+        out = run_page(self, pages.evaluate_page(st), js)
+        self.assertTrue(out["what"], "a dispute asks nothing about files")
+        self.assertFalse(out["what2"])
+        self.assertIn("Write what Claude should know first", out["empty"])
+        self.assertEqual(out["summary"], "Added that you owned the payouts roadmap.")
+        notes = " ".join(out["changes"])
+        self.assertIn("Added “Owned the instant payouts roadmap end to end.”", notes)
+        self.assertIn("Not made, because “Managed 73 engineers.” adds 73", notes)
+        self.assertIn("not in the document exactly once", notes)
+        self.assertIn("Score now overall 9.1 (was 8.6), cold 7.4 (was 6.8)", out["score"])
+        self.assertIn("Use Update your tracker with this score to send it to your tracker row", out["score"])
+        self.assertIn("9.1", out["nums"])
+        [u] = out["updates"]
+        self.assertEqual(u["update"], "d1", "the experience and background document")
+        self.assertIn("## Clarifications from the evaluate page\n- Owned the instant payouts roadmap end to end. (added ", u["v"]["text"])
+        self.assertNotIn("73 engineers", u["v"]["text"])
+        box, lines = inbox_from(out)
+        self.assertIn("Context updates: 1 new", " ".join(lines))
+        self.assertIn("Owned the instant payouts roadmap end to end.", (SB.data / "context_updates.md").read_text(encoding="utf-8"))
+        day = dt.date.today().strftime("%m%d%Y")
+        self.assertEqual(out["saved"], [f"{day} Alex Rivera Northwind Pay Resume.docx"])
+        self.assertIn("was undone", out["undone"])
+        self.assertEqual(out["updates2"], 3, "two brief changes, then one undo")
 
     @staticmethod
     def document(b64):

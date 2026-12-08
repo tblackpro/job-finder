@@ -43,6 +43,19 @@ class Statuses(unittest.TestCase):
         rc, out = SB.cli("statuses", "range")
         self.assertIn("Read Roles A2:A5 and V2:V5 (4 roles found in the last 14 days)", out)
 
+    def test_keys_are_read_in_parts(self):
+        T = SB.jf.tracker_status
+        self.assertEqual(T.key_parts(2, 761), ["V2:V301", "V302:V601", "V602:V761"])
+        self.assertEqual(T.key_parts(2, 301), ["V2:V301"])
+        # pull joins the parts back together
+        SB.cli("statuses", "range")
+        keys = ["k-today", "k-applied", "k-stale", "k-passed"]
+        SB.write_json("out/roles_status_cells.json",
+                      [cells("A", 2, ["New", "Applied", "New", "Passed"]), cells("V", 2, keys[:2]), cells("V", 4, keys[2:])])
+        rc, out = SB.cli("statuses", "pull")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(SB.read_json("data/sheet_status.json")["roles"]["k-passed"]["status"], "Passed")
+
     def test_pull_keeps_statuses_and_marks_unread_roles_ignored(self):
         SB.cli("statuses", "range")
         SB.write_json("out/roles_status_cells.json",

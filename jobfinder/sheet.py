@@ -69,12 +69,20 @@ def run_row(r: dict) -> list:
     return [_cell(c, r.get(c)) for c in SHEET_RUN_COLUMNS]
 
 
-def write_sheet_rows(added: list[dict], run: dict) -> None:
-    """out/sheet_rows.json: what this run adds to the Sheet, newest first."""
-    OUT.mkdir(exist_ok=True)
+def score_cells(u: dict) -> list:
+    """Roles columns D to G (Overall, Cold, Warm Score, Recommendation) for a score update."""
+    return [_cell("Overall Score", u["overall"]), _cell("Cold Score", u["cold"]),
+            _cell("Warm Score", u.get("warm")), _cell("Recommendation", u["recommendation"])]
+
+
+def write_sheet_rows(added: list[dict], run: dict, scores: list[dict] | None = None) -> None:
+    """out/sheet_rows.json: what this run adds to the Sheet, newest first, and the
+    new scores for rows already there (written at D<row> of the row whose Dedup Key matches)."""
+    OUT.mkdir(parents=True, exist_ok=True)
     payload = {
         "roles": [role_row(r) for r in added],
         "dedup_keys": [r["Dedup Key"] for r in added],
         "run_log": run_row(run),
+        "score_updates": [{"key": u["key"], "cells": score_cells(u)} for u in scores or []],
     }
     (OUT / "sheet_rows.json").write_text(json.dumps(payload, indent=1), encoding="utf-8")

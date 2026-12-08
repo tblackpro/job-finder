@@ -65,8 +65,9 @@ def check(now: dt.datetime | None = None, log=print) -> int:
     if not old:
         log(f"SKIP: no role on the Roles tab was found more than {days} days ago")
         return 0
-    log("READ: readCells Roles A2:A<last row> and V2:V<last row> (last row from readSheets; "
-        "parts of 2,000 rows if larger), save them as a JSON list to out/archive_cells.json, "
+    log(f"READ: readCells Roles A2:A<last row> (parts of 2,000 rows if larger) and V2:V<last row> "
+        f"in parts of {T.KEY_PART} rows (V2:V{T.KEY_PART + 1}, V{T.KEY_PART + 2}:V{2 * T.KEY_PART + 1}, ...; "
+        "last row from readSheets), save them all as a JSON list to out/archive_cells.json, "
         "then run: python -m jobfinder archive plan")
     return 0
 

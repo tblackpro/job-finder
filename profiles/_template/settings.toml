@@ -1,0 +1,23 @@
+# This profile's own settings (see jobfinder/config.py). Any section of
+# config/settings.toml can be given here and overrides it for this profile.
+# The main profile (active_profile in config/settings.toml) ignores this file.
+
+# false: scheduled searches skip this profile; its files and tracker stay.
+enabled = true
+# true: a one time scan, never searched on a schedule (Backlog 1c).
+one_time = false
+
+[tracker]
+# This profile's own tracker Sheet and workbench queue. Left out, the profile
+# has no tracker: it never uses the main profile's.
+# sheet_id = ""
+# sheet_url = ""
+# inbox_name = ""
+# workbook_node = ""   # the Sheet's workbook node id, from the result that made it
+# dashboard_id = ""
+
+[private]
+# This job seeker's personal details: full name, phone, city, and anything
+# else that identifies them. The public export refuses to run until this list
+# is filled, and then refuses any exported file that contains one of them.
+# markers = ["First Last", "555-0100", "City"]
