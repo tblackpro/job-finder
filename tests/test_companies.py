@@ -131,11 +131,82 @@ class Failures(unittest.TestCase):
         self.assertNotIn("Fernhill Bank", SB.read_json("data/source_failures.json"))
 
 
+class NoRoles(unittest.TestCase):
+    """A searched company with no new role in idle_days is turned off like a failing one."""
+    def setUp(self):
+        SB.reset()
+        SB.write_json("out/companies_cells.json", ab([[n, True] for n in TOML]))
+        SB.cli("companies", "pull")
+        self.quiet = lambda *a: None
+
+    def run_on(self, day):
+        import datetime as dt
+        return C.record_idle(SB.jf.config.load_profile().companies, log=self.quiet, today=dt.date.fromisoformat(day))
+
+    def add_role(self, company, day):
+        SB.jf.store.upsert_roles([{"Date Found": day, "Run Slot": "12:00", "Company": company,
+                                    "Title": "Product Lead", "Dedup Key": f"{company}|{day}"}])
+
+    def test_turned_off_after_180_days_without_a_role_until_rechecked(self):
+        self.assertEqual(self.run_on("2026-01-01"), [], "the clock starts the first time a company is seen")
+        self.add_role("Northwind Pay", "2026-05-01")
+        self.assertEqual(self.run_on("2026-06-29"), [], "179 days")
+        off = self.run_on("2026-06-30")
+        self.assertNotIn("Northwind Pay", off, "a role restarts the clock")
+        self.assertIn("Fernhill Bank", off)
+        self.assertFalse(enabled()["Fernhill Bank"])
+        plan = C.plan_writeback(toml(), log=self.quiet)
+        rec = plan["record"]["fernhill bank"]
+        self.assertEqual(rec["B"], False, "unchecked in the Sheet")
+        self.assertEqual(rec["H"], "Yes", "still readable, only quiet")
+        self.assertTrue(rec["I"].startswith("Turned off 2026-06-30: no new roles in 180 days"), rec["I"])
+        SB.cli("companies", "written")
+        SB.write_json("out/companies_cells.json", ab([[n, True] for n in TOML]))
+        SB.cli("companies", "pull")
+        self.assertTrue(enabled()["Fernhill Bank"], "checking the box brings it back")
+        self.assertNotIn("Fernhill Bank", self.run_on("2026-07-01"), "and restarts its clock")
+
+    def test_turning_a_company_back_on_restarts_its_clock(self):
+        self.run_on("2026-01-01")
+        SB.write_json("out/companies_cells.json", ab([[n, n != "Brightledger"] for n in TOML]))
+        SB.cli("companies", "pull")
+        self.run_on("2026-06-01")
+        SB.write_json("out/companies_cells.json", ab([[n, True] for n in TOML]))
+        SB.cli("companies", "pull")
+        self.run_on("2026-06-02")
+        off = self.run_on("2026-07-01")
+        self.assertNotIn("Brightledger", off, "paused, then on again June 2: a new 180 days")
+        self.assertIn("Northbeam Payments", off)
+        self.assertIn("Brightledger", self.run_on("2026-11-29"))
+
+    def test_setting_changes_the_days_and_zero_turns_it_off(self):
+        self.run_on("2026-01-01")
+        SB.set_setting("companies", "idle_days", 30)
+        self.assertIn("Fernhill Bank", self.run_on("2026-01-31"))
+        SB.reset()
+        SB.write_json("out/companies_cells.json", ab([[n, True] for n in TOML]))
+        SB.cli("companies", "pull")
+        self.run_on("2026-01-01")
+        SB.set_setting("companies", "idle_days", 0)
+        self.assertEqual(self.run_on("2027-01-01"), [])
+
+
 class Writeback(unittest.TestCase):
     def setUp(self):
         SB.reset()
         SB.write_json("out/companies_cells.json", ab([[n, True] for n in TOML[:4]]))   # Quillstone never on the Sheet
         SB.cli("companies", "pull")
+
+    def test_a_company_added_turned_off_stays_off_after_it_is_appended(self):
+        tom = toml()
+        for c in tom:
+            if c["name"] == "Quillstone":
+                c["enabled"] = False
+        plan = C.plan_writeback(tom, log=lambda *a: None)
+        self.assertIn("Quillstone", plan["appended"])
+        SB.cli("companies", "written")
+        row = next(r for r in SB.read_json("data/companies_sheet.json")["rows"] if r["name"] == "Quillstone")
+        self.assertFalse(row["searched"], "the snapshot keeps its unchecked box")
 
     def test_first_writeback_fills_run_columns_and_appends_new_companies(self):
         SB.jf.store.update_source_state({"Northwind Pay": "2026-12-07T14:00:00+00:00"})

@@ -122,6 +122,11 @@ window.dash = {colors: ['#c96442', '#5a7fa8', '#7b9e6b'], loader() {}, calc(n, o
 </script>"""
 
 
+def ago(days: int) -> str:
+    import datetime as dt
+    return (dt.date.today() - dt.timedelta(days=days)).isoformat()
+
+
 def dash_data() -> dict:
     def R(d, co, t, loc, sal, o, c, w, rec, st, fit):
         return {"Date Found": d, "Company": co, "Title": t, "Location": loc, "Salary": sal, "Overall": o, "Cold": c,
@@ -165,6 +170,13 @@ def dash_data() -> dict:
         C("Quillstone", True, "Workday", "Yes", "2026-12-06", "1 failed search. Last error: timeout", False),
         C("Cobalt Systems", False, "Phenom", "No", None, "Uses Phenom; no reader yet", True),
         C("Fernhill Bank", True, "Lever", "Yes", "2026-12-07", None, True),
+        # Turned off by runs; the dashboard lists the last 60 days under Notifications
+        C("Marlow Freight", False, "Lever", "Yes", "2026-12-07",
+          f"Turned off {ago(3)}: no new roles in 180 days. Check Searched to search it again", False),
+        C("Oakline Health", False, "Ashby", "Failing", "2026-12-07",
+          f"Turned off {ago(10)} after 5 failed searches in a row. Last error: HTTP 404", False),
+        C("Pinecrest Mutual", False, "Greenhouse", "Failing", "2026-09-01",
+          f"Turned off {ago(90)} after 5 failed searches in a row. Last error: HTTP 404", False),
     ]
     settings = [{"Setting": "Evaluator mode", "Value": "plan"}, {"Setting": "Model", "Value": "Claude Opus"},
                 {"Setting": "Schedule", "Value": "7 AM, noon and 4 PM"}]

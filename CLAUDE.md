@@ -120,7 +120,8 @@ them against a candidate profile. You (Claude) are the evaluator when
      (`Companies tab synced`). Runs write only Last Searched (refreshed when a week
      old or when the company is failing),
      Readable, Run Note, ATS and Board or Host for rows they looked up, and
-     uncheck Searched only for a company that failed 5 searches in a row.
+     uncheck Searched only for a company that failed 5 searches in a row or
+     added no new role in `[companies] idle_days` (180) days.
      Company, Curated Filter, Notes and Favorite are never written on existing rows,
      except what the user queued on the evaluate page: Favorite and Searched for a
      star, pause or resume, and deleting the row for a remove (last, bottom up).

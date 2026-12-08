@@ -72,6 +72,10 @@ class Dashboard(unittest.TestCase):
         T.out.runs = T.$$('tbody[data-draw="runsBody"] tr').length;
         T.out.stale = T.$$('tbody[data-draw="runsBody"] tr').map(r => r.textContent).filter(t => t.includes('hours old')).length;
         T.out.trackerLinks = T.$$('a.jd-tracker-link').map(a => a.textContent.trim());
+        const notes = () => T.$$('[data-draw="notices"] li').map(li => li.textContent);
+        T.out.noticesShown = !T.$('#notices').hidden; T.out.notices = notes();
+        T.set('#jd-co-show', 'off'); T.out.coOff = T.text('#jd-co-count');
+        T.click(T.$$('[data-draw="notices"] .jd-dismiss')[0]); T.out.afterDismiss = notes();
         """
         cls.case = cls("setUp")
         cls.out = run_page(cls.case, pages.dashboard(), js) if pages.browser() else None
@@ -108,11 +112,20 @@ class Dashboard(unittest.TestCase):
         self.assertIn("Apply with conditions", self.out["bars"])
 
     def test_companies(self):
-        self.assertEqual(self.out["coCount"], "10 of 11 companies")
+        self.assertEqual(self.out["coCount"], "10 of 14 companies")
         self.assertEqual([c.lstrip("★ ").strip() for c in self.out["cos"][:3]],
                          ["Fernhill Bank", "Northwind Pay", "Sparrow Commerce"], "favorites first")
         self.assertEqual(len(self.out["coFind"]), 1)
-        self.assertEqual(self.out["coAll"], "11 of 11 companies")
+        self.assertEqual(self.out["coAll"], "14 of 14 companies")
+
+    def test_notifications_list_companies_runs_turned_off(self):
+        self.assertTrue(self.out["noticesShown"])
+        self.assertEqual(len(self.out["notices"]), 2, "the last 60 days only")
+        self.assertIn("Marlow Freight was turned off: no new roles in 180 days.", self.out["notices"][0], "newest first")
+        self.assertIn("Oakline Health was turned off: 5 failed searches in a row.", self.out["notices"][1])
+        self.assertEqual(self.out["coOff"], "3 of 14 companies")
+        self.assertEqual(len(self.out["afterDismiss"]), 1)
+        self.assertIn("Oakline Health", self.out["afterDismiss"][0])
 
     def test_company_name_shows_its_roles(self):
         self.assertEqual(len(self.out["companyRoles"]), 1)

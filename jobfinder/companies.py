@@ -11,6 +11,8 @@ Sheet decides who is searched.
   row deleted             not searched (more than MAX_REMOVED at once is taken as a bad read)
   row with a name only    feed looked up (discover.py), searched once found
   5 failed searches       logged, unchecked in the Sheet, Readable "Failing"
+  no new role in 180 days unchecked in the Sheet, Run Note says why (settings.toml
+                          [companies] idle_days; checking the box again restarts the clock)
 
 After record, `companies writeback` plans the Sheet edits for the columns runs
 own (Last Searched, Readable, Run Note, ATS and Board for rows it found, Searched
@@ -39,6 +41,7 @@ CELLS = OUT / "companies_cells.json"            # readCells of Companies A2:B<n>
 CELLS_EXTRA = OUT / "companies_cells_extra.json"  # readCells of the C:D ranges pull asks for
 NEED = OUT / "companies_need.json"
 WRITEBACK = OUT / "companies_writeback.json"
+ACTIVITY = DATA / "company_activity.json"       # per company: when its no-roles clock started
 
 SHEET = "Companies"
 COLUMNS = ["Company", "Searched", "ATS", "Board or Host", "Curated Filter", "Last Searched",
@@ -46,6 +49,7 @@ COLUMNS = ["Company", "Searched", "ATS", "Board or Host", "Curated Filter", "Las
 COL = {name: chr(ord("A") + i) for i, name in enumerate(COLUMNS)}
 MAX_FAILS = 5
 MAX_REMOVED = 25
+IDLE_DAYS = 180       # default for settings.toml [companies] idle_days; 0 turns the rule off
 
 
 def key(name: str) -> str:
@@ -252,6 +256,11 @@ def pull(toml_companies: list[dict], raw, log=print, extra=None) -> int:
             wd = (_wd_fails().get(r["name"]) or {}).get("count", 0)
             snap.setdefault("rechecked", {})[k] = wd
             back.append(r["name"])
+    if back:
+        act = _load(ACTIVITY, {})
+        for name in back:                         # a recheck restarts the no-roles clock
+            act[key(name)] = {"name": name, "since": today}
+        _save(ACTIVITY, act)
 
     # Look up rows that are not in companies.toml
     toml_keys = {key(c["name"]) for c in toml_companies}
@@ -366,6 +375,60 @@ def record_failures(source_ok: dict, failed: dict[str, str], log=print) -> list[
     return newly
 
 
+def idle_days() -> int:
+    from .config import load_settings
+    try:
+        return int((load_settings().get("companies") or {}).get("idle_days", IDLE_DAYS))
+    except (TypeError, ValueError, OSError):
+        return IDLE_DAYS
+
+
+def record_idle(companies: list[dict], log=print, today: dt.date | None = None) -> list[str]:
+    """Turn off searched companies that added no role to the tracker in idle_days.
+    A company's clock starts the first run this rule sees it searched, starts
+    over whenever it is turned back on after being off, and restarts with each
+    role it adds. Like a failing company, it is unchecked in
+    the Sheet by the next writeback and comes back when the box is checked."""
+    days = idle_days()
+    today = today or dt.date.today()
+    iso = today.isoformat()
+    from .store import read_roles
+    newest: dict[str, str] = {}
+    for r in read_roles():
+        k, d = key(r.get("Company") or ""), (r.get("Date Found") or "")[:10]
+        if k and d > newest.get(k, ""):
+            newest[k] = d
+    act = _load(ACTIVITY, {})
+    snap = _load(SNAPSHOT, {})
+    off = snap.get("auto_off", {})
+    newly = []
+    for c in companies:
+        if c.get("ats") not in SUPPORTED:
+            continue
+        k = key(c["name"])
+        a = act.get(k)
+        if not c.get("enabled", True):
+            if a and not a.get("paused_at"):
+                a["paused_at"] = iso              # not searched: the clock waits
+            continue
+        if not a or a.get("paused_at") or "since" not in a:   # new, or turned back on
+            a = act[k] = {"name": c["name"], "since": iso}
+        start = max(a["since"], newest.get(k, ""))
+        if days <= 0 or k in off:
+            continue
+        if (today - dt.date.fromisoformat(start)).days >= days:
+            off[k] = {"name": c["name"], "at": iso, "reason": "idle", "days": days, "since": start,
+                      "count": 0, "error": "", "unchecked": False}
+            newly.append(c["name"])
+    _save(ACTIVITY, act)
+    if snap:
+        snap["auto_off"] = off
+        _save(SNAPSHOT, snap)
+    for name in newly:
+        log(f"  {name}: no new roles in {days} days; turned off and unchecked in the Sheet")
+    return newly
+
+
 # ---- writeback: run owned columns back to the Sheet -------------------------
 
 def _local(iso: str | None):
@@ -420,8 +483,11 @@ def desired(toml_companies: list[dict], snap: dict, state: dict, found: dict) ->
         f = fails.get(name) or wd_fails.get(name)
         if k in off:
             o = off[k]
-            readable = "Failing"
-            note = f"Turned off {o['at']} after {o['count']} failed searches in a row. Last error: {o.get('error', '')}"
+            if o.get("reason") == "idle":
+                note = f"Turned off {o['at']}: no new roles in {o.get('days', IDLE_DAYS)} days. Check Searched to search it again"
+            else:
+                readable = "Failing"
+                note = f"Turned off {o['at']} after {o['count']} failed searches in a row. Last error: {o.get('error', '')}"
             if not o.get("unchecked") and _searched(r.get("searched")):
                 v[COL["Searched"]] = False
         elif f and f.get("count"):
@@ -535,7 +601,7 @@ def plan_writeback(toml_companies: list[dict], log=print) -> dict | None:
             # A queued careers link goes in Board or Host, where discover looks for it
             new.append({"name": name, "enabled": True, "ats": None, "note": "Added from the evaluate page",
                         "inbox": True, "host": q["link"] or None})
-    appended = []
+    appended, appended_off = [], []
     if new:
         rows = []
         for c in new:
@@ -545,6 +611,8 @@ def plan_writeback(toml_companies: list[dict], log=print) -> dict | None:
                          _board_text(c), curated, _local(state.get(c["name"])) and {"date": _local(state.get(c["name"]))[:10]},
                          c.get("note"), readable, None, False])
             appended.append(c["name"])
+            if not c.get("enabled", True):
+                appended_off.append(c["name"])
         appends = [{"kind": "insertRows", "sheet": SHEET, "besideRow": last, "side": "below", "count": len(rows)},
                    {"kind": "writeCells", "sheet": SHEET, "topLeft": f"A{last + 1}", "rows": rows}]
     else:
@@ -599,6 +667,7 @@ def plan_writeback(toml_companies: list[dict], log=print) -> dict | None:
         "updates": updates,
         "record": record,
         "appended": appended,
+        "appended_off": appended_off,
         "changes": changes,
         "summary": f"{sum(len(u) for u in updates)} edits in {len(updates)} updates; "
                    f"{len(record)} rows changed; {len(appended)} rows added"
@@ -628,7 +697,8 @@ def mark_written(log=print) -> int:
     if plan.get("appended"):
         last = max(r["row"] for r in snap["rows"] if r.get("row"))
         for i, name in enumerate(plan["appended"], 1):
-            snap["rows"].append({"row": last + i, "name": name, "searched": True, "ats": None, "board": None})
+            snap["rows"].append({"row": last + i, "name": name, "searched": name not in plan.get("appended_off", []),
+                                 "ats": None, "board": None})
         snap["seen"] = sorted(set(snap.get("seen", [])) | {key(n) for n in plan["appended"]})
     # Company changes from the evaluate page: the snapshot follows the Sheet, so a run
     # that skips reading the tab still has the right rows (removed rows shift the rest up)
@@ -698,5 +768,7 @@ def preview(toml_companies: list[dict], log=print) -> int:
                                              for n in pending) or "none"))
     log(f"Never on the Sheet (will be added): "
         f"{', '.join(n for n in before if key(n) not in set(snap.get('seen', [])) and key(n) not in rows_keys) or 'none'}")
-    log(f"Turned off for failing: {', '.join(o['name'] for o in snap.get('auto_off', {}).values()) or 'none'}")
+    offs = list(snap.get("auto_off", {}).values())
+    log(f"Turned off for failing: {', '.join(o['name'] for o in offs if o.get('reason') != 'idle') or 'none'}")
+    log(f"Turned off for no new roles in {idle_days()} days: {', '.join(o['name'] for o in offs if o.get('reason') == 'idle') or 'none'}")
     return 0

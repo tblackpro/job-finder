@@ -114,6 +114,7 @@ class Sandbox:
             shutil.rmtree(d, ignore_errors=True)
         (self.profile / "companies.toml").write_text(COMPANIES, encoding="utf-8")
         (self.profile / "filters.toml").write_text(self._filters, encoding="utf-8")
+        (self.root / "config" / "settings.toml").write_text(SETTINGS, encoding="utf-8")
 
     def close(self):
         _purge()
@@ -139,6 +140,19 @@ class Sandbox:
 
     def exists(self, rel: str) -> bool:
         return (self.root / rel).exists()
+
+    def set_setting(self, section: str, key: str, value):
+        """Add one value to config/settings.toml, with its [section] if needed.
+        reset() restores the file."""
+        p = self.root / "config" / "settings.toml"
+        text = p.read_text(encoding="utf-8")
+        line = f"{key} = {value!r}" if isinstance(value, str) else f"{key} = {value}"
+        head = f"[{section}]\n"
+        if head in text:
+            text = text.replace(head, head + line + "\n", 1)
+        else:
+            text = text.rstrip() + "\n\n" + head + line + "\n"
+        p.write_text(text, encoding="utf-8")
 
     def set_filter(self, section: str, key: str, value: str):
         """Change one line of the example filters.toml, e.g. ("search", "max_new_per_run", "2")."""

@@ -114,6 +114,11 @@ def cmd_record(args) -> int:
             record_failures(run.get("source_ok") or {}, run.get("failed_companies") or {})
         except Exception as e:
             print(f"Failure counts not updated: {e!r}")
+        try:
+            from .companies import record_idle
+            record_idle(load_profile().companies)
+        except Exception as e:
+            print(f"No-roles check not done: {e!r}")
         from .pipeline import finish_catchup
         catchup_note = finish_catchup(run.get("catchup_due") or [], run.get("catchup_searched") or [])
         if catchup_note:

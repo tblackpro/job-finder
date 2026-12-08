@@ -50,6 +50,10 @@
   .jd-kv dd { margin: 0; }
   .jd-mode { font-weight: var(--cds-font-weight-medium); }
   .jd-fail { color: var(--color-bad); }
+  .jd-notices { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--cds-gap-sm); }
+  .jd-notice { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--cds-gap-sm) var(--cds-gap-md); padding: var(--cds-pad-sm) var(--cds-pad-md); border: 1px solid var(--color-border-line); border-left: 3px solid var(--color-bad); border-radius: var(--cds-radius); background: var(--color-panel); }
+  .jd-notice-text { flex: 1 1 18rem; }
+  .jd-notice-when { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
   .jd-foot { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); margin: 0; }
   .jd-foot a, .jd-table a { color: inherit; }
   /* Sortable, resizable grid: click a heading to sort, drag its right edge to resize */
@@ -116,6 +120,12 @@
       <span class="jd-tile-note">Applying, applied, interviewing or offer</span>
     </div>
   </div>
+
+  <section class="jd-section" id="notices" hidden>
+    <h2>Notifications</h2>
+    <p class="jd-sub">Companies a search turned off in the last 60 days: after 5 failed searches in a row, or after a long stretch with no new roles. Check Searched for the company in the <a href="YOUR_TRACKER_URL" target="_blank" rel="noopener">tracker</a>, or resume it on the Evaluate a Posting page, to search it again. Dismiss hides a notice on this browser only.</p>
+    <ul class="jd-notices" data-draw="notices"></ul>
+  </section>
 
   <section class="jd-section" id="roles">
     <h2>Roles</h2>
@@ -239,6 +249,7 @@
           <option value="searched">Searched</option>
           <option value="fav">Favorites</option>
           <option value="issues">Not readable or failing</option>
+          <option value="off">Turned off by a search</option>
           <option value="all">All</option>
         </select>
       </label>
@@ -618,6 +629,43 @@
     el.classList.toggle('jd-fail', jdWorkdayIssue(v));
   });
 
+  // Notifications: companies a run turned off, read from the Run Note it wrote
+  // ("Turned off 2026-12-07: no new roles in 180 days..." or "Turned off 2026-12-07 after 5 failed searches...")
+  const jdTurnedOff = (r) => {
+    const m = /^Turned off (\d{4}-\d{2}-\d{2})(?::\s*no new roles in (\d+) days| after (\d+) failed searches)/.exec(jdText(r['Run Note']));
+    if (!m) return null;
+    return { company: jdText(r['Company']), date: m[1], why: m[2] ? `no new roles in ${m[2]} days` : `${m[3]} failed searches in a row` };
+  };
+  const jdDismissed = () => { try { return new Set(JSON.parse(localStorage.getItem('jd-dismissed') || '[]')); } catch (e) { return new Set(); } };
+  dash.draw('notices', (ul) => {
+    const d = dash.data('companies');
+    const box = document.getElementById('notices');
+    ul.replaceChildren();
+    if (d.status !== 'ok') { if (box) box.hidden = true; return; }
+    const gone = jdDismissed();
+    const since = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
+    const items = d.data.map(jdTurnedOff).filter((n) => n && n.date >= since && !gone.has(`${n.company}|${n.date}`))
+      .sort((a, b) => b.date.localeCompare(a.date) || a.company.localeCompare(b.company));
+    if (box) box.hidden = !items.length;
+    for (const n of items) {
+      const li = document.createElement('li'); li.className = 'jd-notice'; li.dataset.key = encodeURIComponent(n.company);
+      const txt = document.createElement('span'); txt.className = 'jd-notice-text';
+      const nb = document.createElement('button'); nb.type = 'button'; nb.className = 'jd-co-btn'; nb.textContent = n.company;
+      nb.title = "Show this company's roles"; nb.addEventListener('click', () => window.jdShowCompany(n.company));
+      txt.append(nb, ` was turned off: ${n.why}.`);
+      const when = document.createElement('span'); when.className = 'jd-notice-when';
+      when.textContent = new Date(n.date + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+      const x = document.createElement('button'); x.type = 'button'; x.className = 'jd-page-btn jd-dismiss'; x.textContent = 'Dismiss';
+      x.addEventListener('click', () => {
+        const s = jdDismissed(); s.add(`${n.company}|${n.date}`);
+        try { localStorage.setItem('jd-dismissed', JSON.stringify([...s])); } catch (e) { /* no storage */ }
+        dash.draw('notices');
+      });
+      li.append(txt, when, x);
+      ul.append(li);
+    }
+  });
+
   // Companies: who is searched, favorites first, then by name
   window.jdCo = { show: 'searched', find: '' };
   document.querySelectorAll('#jd-co-show').forEach((el) => el.addEventListener('change', () => { window.jdCo.show = el.value; dash.draw('coBody'); dash.draw('coCount'); }));
@@ -634,6 +682,7 @@
       if (f.show === 'fav' && !jdBool(r['Favorite'])) return false;
       if (f.show === 'searched' && !jdSearched(r['Searched'])) return false;
       if (f.show === 'issues' && !(readable === 'No' || readable === 'Failing')) return false;
+      if (f.show === 'off' && !jdTurnedOff(r)) return false;
       if (q && !jdText(r['Company']).toLowerCase().includes(q)) return false;
       return true;
     }).sort((a, b) => (jdBool(b['Favorite']) - jdBool(a['Favorite'])) || jdText(a['Company']).localeCompare(jdText(b['Company'])));

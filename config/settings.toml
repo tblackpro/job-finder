@@ -14,6 +14,13 @@ utc_offset_hours = -7
 sheet_id = ""
 sheet_url = ""
 
+[companies]
+# A searched company that adds no new role to the tracker in this many days is
+# turned off: unchecked on the Companies tab with a Run Note, and listed under
+# Notifications on the dashboard. Check its box again to restart the clock.
+# 0 turns the rule off.
+idle_days = 180
+
 [evaluator]
 # "plan": a Claude session (scheduled cloud run or chat) does the evaluating,
 #         covered by a Claude subscription. No API key, no extra cost.

@@ -33,7 +33,9 @@ and runs that failed whenever the computer went to sleep.
 5. **Takes its company list from that spreadsheet.** Check or uncheck a
    company to search it or pause it, type a new name to have its job system
    looked up, and star favorites. A company that fails 5 searches in a row is
-   paused and marked, so a broken feed never fails silently.
+   paused and marked, so a broken feed never fails silently, and one that adds
+   no new role in 180 days is paused too. The dashboard lists both under
+   Notifications.
 6. **Scores any pasted posting** on a companion page with the same rubric,
    catches roles already tracked, and queues new ones for the next run.
 7. **Writes a tailored resume and a cover letter for one role** when asked, as
@@ -95,6 +97,9 @@ and runs that failed whenever the computer went to sleep.
   favorites.
 - **Broken feeds never fail silently.** A company that fails 5 searches in a row
   is paused and marked Failing with the last error.
+- **Quiet companies step aside.** A company that adds no new role in 180 days
+  is paused with a note saying why (the number of days is a setting). Turning it
+  back on starts a fresh 180 days.
 - **Low cost to run.** A run skips reading the company list when nobody has
   edited the spreadsheet.
 
@@ -109,6 +114,9 @@ and runs that failed whenever the computer went to sleep.
   sources and Workday refresh status.
 - **One click to a company's roles.** A company name in the Companies view
   filters the roles grid to that company.
+- **Notifications.** Companies a search paused in the last 60 days, for failing
+  or for going quiet, show at the top with the reason. Dismiss hides one on that
+  browser.
 
 ### Evaluate a Posting page
 - **Paste any posting and Claude scores it** with the same rubric and profile
