@@ -1,5 +1,6 @@
 """A whole plan mode run, end to end: fetch, context, batch, merge, record.
 Fetchers return canned postings; nothing leaves the machine."""
+import datetime as dt
 import csv
 import json
 import unittest
@@ -304,6 +305,17 @@ class WorkdayCache(unittest.TestCase):
         with mock.patch.object(W, "fetch_workday", fetch), mock.patch.object(W, "workday_detail", lambda p, co: None):
             return SB.cli("workday")
 
+    def used_by_a_search(self):
+        """A cloud search used the cache: its window starts a day before the entry was read."""
+        import datetime as dt
+        fetched = SB.read_json("data/workday_cache.json")["companies"]["Quillstone"]["fetched_at"]
+        when = dt.datetime.fromisoformat(fetched) - dt.timedelta(days=1)
+        SB.jf.store.update_source_state({"Quillstone": when.isoformat(timespec="seconds")})
+        # Mark the entry older than the search so it counts as used
+        cache = SB.read_json("data/workday_cache.json")
+        cache["companies"]["Quillstone"]["fetched_at"] = (when - dt.timedelta(hours=1)).isoformat(timespec="seconds")
+        SB.write_json("data/workday_cache.json", cache)
+
     def test_home_refresh_feeds_the_next_cloud_run(self):
         rc, out = self.refresh([SB.posting("Quillstone", "Principal Product Manager", lo=190000, hi=220000, source="workday"),
                                 SB.posting("Quillstone", "Payroll Specialist", source="workday")])
@@ -323,13 +335,270 @@ class WorkdayCache(unittest.TestCase):
             rc, out = SB.cli("fetch")
         self.assertIn("Workday cache not refreshed since the last run for: Quillstone", out)
 
+    def test_a_big_first_search_is_narrowed_like_other_systems(self):
+        old = [SB.posting("Quillstone", f"Senior Product Manager {i}", days_ago=20, source="workday") for i in range(120)]
+        new = [SB.posting("Quillstone", f"Director of Product {i}", days_ago=2, source="workday") for i in range(3)]
+        rc, out = self.refresh(old + new)
+        self.assertIn("first search narrowed to 14 days", out)
+        cache = SB.read_json("data/workday_cache.json")["companies"]["Quillstone"]
+        self.assertEqual(len(cache["postings"]), 3, "only the narrowed window's matches get descriptions")
+        self.assertEqual(cache["window_days"], 14)
+
+    def test_an_entry_no_search_used_yet_is_kept_not_read_again(self):
+        self.refresh([SB.posting("Quillstone", "Principal Product Manager", source="workday")])
+        rc, out = self.refresh([SB.posting("Quillstone", "Director of Product", source="workday")])
+        self.assertIn("kept, not yet used by a search: Quillstone", out)
+        cache = SB.read_json("data/workday_cache.json")
+        self.assertEqual([p["title"] for p in cache["companies"]["Quillstone"]["postings"]], ["Principal Product Manager"])
+        # Once a search has used it, the next refresh reads the company again
+        self.used_by_a_search()
+        rc, out = self.refresh([SB.posting("Quillstone", "Director of Product", source="workday")])
+        cache = SB.read_json("data/workday_cache.json")
+        self.assertEqual([p["title"] for p in cache["companies"]["Quillstone"]["postings"]], ["Director of Product"])
+
     def test_failed_refresh_keeps_the_old_entry_and_counts(self):
         self.refresh([SB.posting("Quillstone", "Principal Product Manager", source="workday")])
+        self.used_by_a_search()
         rc, out = self.refresh(error="HTTP 429 Too Many Requests")
         cache = SB.read_json("data/workday_cache.json")
         self.assertEqual(len(cache["companies"]["Quillstone"]["postings"]), 1)
         self.assertEqual(cache["fail_counts"]["Quillstone"]["count"], 1)
         self.assertIn("Quillstone rate limited", SB.jf.workday_cache.refresh_status())
+
+
+class WorkdayRefreshSteps(unittest.TestCase):
+    """The home PC refresh saves as it goes, keeps to a time limit, reads quiet
+    companies less often, reads in batches and never reads a cached role twice."""
+    NAMES = ["Quillstone", "Ashgrove", "Birchway"]
+
+    def setUp(self):
+        import datetime as dt
+        SB.reset()
+        SB.set_filter("search", "workday_source", '"cache"')
+        extra = "".join(f'''
+[[company]]
+name = "{n}"
+ats = "workday"
+host = "{n.lower()}.wd1.myworkdayjobs.com"
+tenant = "{n.lower()}"
+site = "Careers"
+''' for n in self.NAMES[1:])
+        path = SB.profile / "companies.toml"
+        path.write_text(path.read_text(encoding="utf-8") + extra, encoding="utf-8")
+        self.calls, self.details = [], []
+        self.posts = {n: [SB.posting(n, "Principal Product Manager", source="workday", description="", days_ago=0)]
+                      for n in self.NAMES}
+        self.on_fetch = None
+        self.now = dt.datetime.now(dt.timezone.utc)
+
+    def refresh(self, clock=None):
+        from unittest import mock
+        W = SB.jf.workday_cache
+
+        def fetch(co, terms, since_days=None):
+            self.calls.append(co["name"])
+            if self.on_fetch:
+                self.on_fetch(co["name"])
+            return [SB.jf.models.Posting(**p.to_dict()) for p in self.posts[co["name"]]]
+
+        def detail(p, co):
+            self.details.append(p.title)
+            p.description = f"Full text of {p.title}"
+        with mock.patch.object(W, "fetch_workday", fetch), mock.patch.object(W, "workday_detail", detail), \
+                mock.patch.object(W, "_clock", clock or (lambda: 0.0)):
+            return SB.cli("workday")
+
+    def cache(self):
+        return SB.read_json("data/workday_cache.json")
+
+    def used(self):
+        """A cloud search used every entry, so none is kept as waiting."""
+        SB.jf.store.update_source_state({n: e["fetched_at"] for n, e in self.cache()["companies"].items()})
+
+    def edit_entries(self, **fields):
+        cache = self.cache()
+        for name, values in fields.items():
+            cache["companies"][name].update(values)
+        SB.write_json("data/workday_cache.json", cache)
+
+    def ago(self, **kw):
+        import datetime as dt
+        return (self.now - dt.timedelta(**kw)).isoformat(timespec="seconds")
+
+    # ---- item 10: saves as it goes ---------------------------------------------
+    def test_a_stopped_refresh_keeps_what_it_read(self):
+        def stop(name):
+            if name == "Ashgrove":
+                raise KeyboardInterrupt
+        self.on_fetch = stop
+        with self.assertRaises(KeyboardInterrupt):
+            self.refresh()
+        cache = self.cache()
+        self.assertEqual(list(cache["companies"]), ["Quillstone"], "the first company was saved before the stop")
+        self.assertEqual(cache["last_refresh"]["ok"], ["Quillstone"])
+        self.assertFalse(cache["last_refresh"]["complete"])
+        self.assertIn("1 of 1 ok, stopped before the end", SB.jf.workday_cache.refresh_status())
+        self.assertEqual([p.name for p in SB.data.iterdir() if p.suffix == ".tmp"], [], "no temporary file left")
+        # The next refresh starts with the companies never read
+        self.used()
+        self.on_fetch, self.calls = None, []
+        self.refresh()
+        self.assertEqual(self.calls, ["Ashgrove", "Birchway", "Quillstone"])
+        self.assertTrue(self.cache()["last_refresh"]["complete"])
+
+    def test_oldest_entry_is_read_first(self):
+        self.refresh()
+        self.used()
+        self.edit_entries(Quillstone={"fetched_at": self.ago(hours=3)}, Ashgrove={"fetched_at": self.ago(hours=1)},
+                          Birchway={"fetched_at": self.ago(hours=2)})
+        self.used()
+        self.calls = []
+        self.refresh()
+        self.assertEqual(self.calls, ["Quillstone", "Birchway", "Ashgrove"])
+
+    def test_fail_counts_are_saved_with_each_company(self):
+        def fail_then_stop(name):
+            if name == "Quillstone":
+                raise SB.jf.http.FetchError("HTTP 429 Too Many Requests")
+            raise KeyboardInterrupt
+        self.on_fetch = fail_then_stop
+        with self.assertRaises(KeyboardInterrupt):
+            self.refresh()
+        cache = self.cache()
+        self.assertEqual(cache["fail_counts"]["Quillstone"]["count"], 1)
+        self.assertEqual(cache["last_refresh"]["failed"], {"Quillstone": "rate limited"})
+        self.assertIn("0 of 1 ok, Quillstone rate limited", SB.jf.workday_cache.refresh_status())
+
+    def test_a_company_turned_off_mid_refresh_is_skipped(self):
+        def turn_off(name):
+            if name == "Quillstone":
+                path = SB.profile / "companies.toml"
+                text = path.read_text(encoding="utf-8")
+                path.write_text(text.replace('name = "Ashgrove"\n', 'name = "Ashgrove"\nenabled = false\n'),
+                                encoding="utf-8")
+        self.on_fetch = turn_off
+        rc, out = self.refresh()
+        self.assertEqual(self.calls, ["Quillstone", "Birchway"])
+        self.assertIn("Ashgrove: turned off during this refresh, skipped", out)
+        self.assertNotIn("Ashgrove", self.cache()["companies"])
+
+    # ---- item 9: time limit -----------------------------------------------------
+    def test_time_limit_stops_before_the_next_company(self):
+        SB.set_filter("search", "workday_refresh_minutes", "1")
+        clock = [0.0]
+
+        def slow(name):
+            clock[0] += 90                         # each company takes a minute and a half
+        self.on_fetch = slow
+        rc, out = self.refresh(clock=lambda: clock[0])
+        self.assertEqual(self.calls, ["Quillstone"])
+        self.assertIn("time limit of 1 minutes reached; left for next time: Ashgrove, Birchway", out)
+        info = self.cache()["last_refresh"]
+        self.assertEqual(info["left"], ["Ashgrove", "Birchway"])
+        self.assertTrue(info["complete"])
+        self.assertIn("1 of 1 ok, 2 left for next time", SB.jf.workday_cache.refresh_status())
+        # What was left goes first next time; 0 means no limit
+        SB.set_filter("search", "workday_refresh_minutes", "0")
+        self.used()
+        self.calls = []
+        self.refresh(clock=lambda: clock[0])
+        self.assertEqual(self.calls, ["Ashgrove", "Birchway", "Quillstone"])
+
+    # ---- item 8: no second read of a cached role ---------------------------------
+    def test_a_role_already_cached_is_not_read_again(self):
+        self.refresh()
+        self.assertEqual(len(self.details), 3)
+        self.used()
+        self.details = []
+        self.posts["Quillstone"].append(SB.posting("Quillstone", "Director of Product", source="workday", description="", days_ago=0))
+        rc, out = self.refresh()
+        self.assertEqual(self.details, ["Director of Product"], "only the new role is read in full")
+        self.assertIn("1 already read", out)
+        got = {p["title"]: p["description"] for p in self.cache()["companies"]["Quillstone"]["postings"]}
+        self.assertEqual(got, {"Principal Product Manager": "Full text of Principal Product Manager",
+                               "Director of Product": "Full text of Director of Product"})
+
+    def test_a_failed_detail_is_read_again(self):
+        self.refresh()
+        self.used()
+        cache = self.cache()
+        cache["companies"]["Quillstone"]["postings"][0]["flags"] = ["detail_failed: HTTP 500"]
+        SB.write_json("data/workday_cache.json", cache)
+        self.details = []
+        self.refresh()
+        self.assertIn("Principal Product Manager", self.details)
+        self.assertEqual(self.details.count("Principal Product Manager"), 1, "only Quillstone's failed one again")
+
+    # ---- item 7: quiet companies ------------------------------------------------
+    def test_quiet_companies_are_read_about_once_a_day(self):
+        self.refresh()
+        self.assertTrue(all(e["last_match_at"] for e in self.cache()["companies"].values()))
+        self.edit_entries(
+            Quillstone={"last_match_at": self.ago(days=30), "fetched_at": self.ago(hours=5)},   # quiet, read recently
+            Ashgrove={"last_match_at": self.ago(days=30), "fetched_at": self.ago(hours=25)},    # quiet, a day old
+            Birchway={"last_match_at": self.ago(days=2), "fetched_at": self.ago(hours=1)})      # busy
+        self.used()
+        self.calls = []
+        rc, out = self.refresh()
+        self.assertEqual(self.calls, ["Ashgrove", "Birchway"])
+        self.assertIn("quiet, read again once a day: Quillstone", out)
+        self.assertEqual(self.cache()["last_refresh"]["resting"], ["Quillstone"])
+
+    def test_no_match_keeps_the_last_match_date_and_no_history_is_never_quiet(self):
+        self.refresh()
+        first = self.cache()["companies"]["Quillstone"]["last_match_at"]
+        self.used()
+        self.posts["Quillstone"] = []
+        self.refresh()
+        entry = self.cache()["companies"]["Quillstone"]
+        self.assertEqual(entry["last_match_at"], first)
+        self.assertEqual(entry["postings"], [])
+        # An entry from before this tracking (no dates) is read every refresh
+        cache = self.cache()
+        for e in cache["companies"].values():
+            e.pop("last_match_at"), e.pop("tracked_since")
+            e["fetched_at"] = self.ago(hours=1)
+        SB.write_json("data/workday_cache.json", cache)
+        self.used()
+        self.calls = []
+        self.refresh()
+        self.assertEqual(sorted(self.calls), sorted(self.NAMES))
+        # With no match since tracking began 30 days ago, it rests
+        self.edit_entries(Quillstone={"last_match_at": None, "tracked_since": self.ago(days=30),
+                                      "fetched_at": self.ago(hours=2)})
+        self.used()
+        self.calls = []
+        self.refresh()
+        self.assertNotIn("Quillstone", self.calls)
+
+    def test_status_when_no_company_was_due(self):
+        at = "2026-12-08T12:00:00+00:00"
+        cache = {"updated_at": at, "last_refresh": {
+            "read": 0, "ok": [], "failed": {}, "complete": True,
+            "waiting": ["Quillstone", "Ashgrove"], "resting": ["Birchway"]}}
+        status = SB.jf.workday_cache.refresh_status(cache, dt.datetime.fromisoformat(at))
+        self.assertTrue(status.endswith(", none due (2 waiting for a search, 1 quiet)"), status)
+        self.assertNotIn("0 of 0", status)
+
+    # ---- item 5: batches ----------------------------------------------------------
+    def test_a_batch_reads_the_most_overdue_companies(self):
+        SB.set_filter("search", "workday_batch", "2")
+        rc, out = self.refresh()
+        self.assertEqual(self.calls, ["Quillstone", "Ashgrove"])
+        self.assertIn("batch of 2; next time: Birchway", out)
+        self.assertIn("2 of 2 ok, 1 left for next time", SB.jf.workday_cache.refresh_status())
+        self.used()
+        self.calls = []
+        self.refresh()
+        self.assertEqual(self.calls, ["Birchway", "Quillstone"])
+
+    def test_cloud_runs_still_read_the_cache(self):
+        self.refresh()
+        with SB.feeds({}):
+            SB.cli("fetch")
+        run = SB.read_json("out/candidates.json")
+        self.assertEqual(sorted(c["company"] for c in run["candidates"]), sorted(self.NAMES))
+        self.assertEqual(run["candidates"][0]["description"][:12], "Full text of")
 
 
 if __name__ == "__main__":

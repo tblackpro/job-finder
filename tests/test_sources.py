@@ -118,6 +118,79 @@ class Readers(unittest.TestCase):
         self.assertEqual(out[0].posted_at, "2026-12-05")
         self.assertIn("Denver, CO", out[0].location)
 
+    def wd_page(self, n, posted, start=0):
+        return {"jobPostings": [{"title": f"Product Lead {start + i}", "externalPath": f"/job/{posted.replace(' ', '')}-{start + i}",
+                                 "locationsText": "Remote", "postedOn": posted} for i in range(n)]}
+
+    def test_workday_short_window_is_one_search_newest_first(self):
+        pages = iter([self.wd_page(20, "Posted Today"), self.wd_page(20, "Posted 30+ Days Ago")])
+        posts = []
+
+        def post(url, payload, headers=None, retries=3):
+            posts.append(payload)
+            return next(pages)
+        with mock.patch.object(S, "post_json", post):
+            out = S.fetch_workday({"name": "Q", "host": "h", "tenant": "t", "site": "s"},
+                                  ["product", "program", "strategy"], since_days=0.4)
+        self.assertEqual([p["searchText"] for p in posts], ["", ""], "one search, not one per term")
+        self.assertEqual(len(out), 40, "titles are filtered afterward, in code")
+
+    def test_workday_busy_company_falls_back_to_keywords(self):
+        posts = []
+
+        def post(url, payload, headers=None, retries=3):
+            posts.append(payload)
+            if payload["searchText"] == "":
+                return self.wd_page(20, "Posted Today", payload["offset"])
+            return self.wd_page(3, "Posted Today", 1000)
+        with mock.patch.object(S, "post_json", post):
+            S.fetch_workday({"name": "Q", "host": "h", "tenant": "t", "site": "s"}, ["product", "program"], since_days=1)
+        terms = [p["searchText"] for p in posts]
+        self.assertEqual(terms.count(""), S.SINGLE_SEARCH_PAGES, "the page cap")
+        self.assertEqual(terms[-2:], ["product", "program"], "then each keyword")
+
+    def test_workday_long_window_keeps_one_search_per_term(self):
+        posts = []
+
+        def post(url, payload, headers=None, retries=3):
+            posts.append(payload)
+            return self.wd_page(2, "Posted 3 Days Ago")
+        with mock.patch.object(S, "post_json", post):
+            S.fetch_workday({"name": "Q", "host": "h", "tenant": "t", "site": "s"}, ["product", "program"], since_days=30)
+        self.assertEqual([p["searchText"] for p in posts], ["product", "program"])
+
+    def test_workday_pace_backs_off_on_429_and_eases_back(self):
+        pace = S.WorkdayPace()
+        answers = iter([S.FetchError("POST x: HTTP Error 429: Too Many Requests"), {"ok": 1}, {"ok": 2}])
+
+        def call():
+            a = next(answers)
+            if isinstance(a, Exception):
+                raise a
+            return a
+        self.assertEqual(pace.call(call), {"ok": 1}, "a 429 is retried")
+        backed_off = pace.delay
+        self.assertGreaterEqual(backed_off, 3.0)
+        pace.call(call)
+        self.assertLess(pace.delay, backed_off, "each answer eases the gap back")
+        self.assertGreaterEqual(pace.delay, S.WorkdayPace.FLOOR)
+
+        def always_limited():
+            raise S.FetchError("HTTP Error 429")
+        with self.assertRaises(S.FetchError):
+            pace.call(always_limited)
+        self.assertLessEqual(pace.delay, S.WorkdayPace.CEILING)
+
+    def test_workday_other_errors_are_retried_once(self):
+        pace, n = S.WorkdayPace(), []
+
+        def broken():
+            n.append(1)
+            raise S.FetchError("HTTP Error 500")
+        with self.assertRaises(S.FetchError):
+            pace.call(broken)
+        self.assertEqual(len(n), 2)
+
     def test_workday_every_search_failing_is_a_failed_source(self):
         def post(*a, **k):
             raise S.FetchError("429 Too Many Requests")

@@ -152,6 +152,40 @@ def _workday_age_days(posted_on: str) -> int | None:
     return None
 
 
+class WorkdayPace:
+    """One gap between Workday requests, shared by every company in a refresh.
+    It starts short and eases toward the floor while Workday answers; a 429
+    (too many requests) doubles it and the request is tried again."""
+    FLOOR, START, CEILING = 1.0, 1.0, 20.0
+    TRIES = 3                       # a request is sent at most this many times
+
+    def __init__(self):
+        self.delay = self.START
+
+    def call(self, fn):
+        for attempt in range(self.TRIES):
+            time.sleep(self.delay)
+            try:
+                out = fn()
+            except FetchError as e:
+                limited = "429" in str(e)
+                if limited:
+                    self.delay = min(self.CEILING, max(self.delay * 2, 4.0))
+                if attempt + 1 < self.TRIES and (limited or attempt == 0):
+                    continue            # 429: back off and retry; other errors: one retry
+                raise
+            self.delay = max(self.FLOOR, self.delay * 0.8)
+            return out
+        raise AssertionError("unreachable")
+
+
+WORKDAY_PACE = WorkdayPace()
+# A lookback window this short is read with one search, newest first, instead of
+# one search per term: between refreshes that is usually a page or two.
+SINGLE_SEARCH_DAYS = 2
+SINGLE_SEARCH_PAGES = 10
+
+
 def fetch_workday(co: dict, terms: list[str], since_days: float | None = None) -> list[Posting]:
     """Workday lists newest first, so paging stops once a page is entirely
     older than the lookback window. That keeps request counts low, which
@@ -161,23 +195,21 @@ def fetch_workday(co: dict, terms: list[str], since_days: float | None = None) -
     # Curated per company search (companies.toml): its own terms and Workday
     # facets such as jobFamilyGroup, which can cut results from thousands to dozens.
     facets = co.get("facets", {})
-    # With facets the filter already narrows to the right job families, so one
-    # empty search reads them all, newest first: far fewer requests than one
-    # search per term, and nothing hinges on keyword matching.
-    terms = co.get("terms", [""] if facets else terms)
-    max_offset = 300 if facets else 100      # 15 pages for one curated search, 5 per keyword
-    for term in terms:
+
+    def search(term: str, max_offset: int) -> bool:
+        """One search, newest first. True when it reached the end of the window
+        (or of the results) before the page cap."""
         offset = 0
         while offset < max_offset:   # page cap; paging also stops at the lookback window
-            time.sleep(3.0)          # Workday rate limits bursts; stay well under it
             try:
-                # One retry only: a rate limited company is better skipped and
-                # caught up next run (per company windows) than waited on.
-                data = post_json(f"{api}/jobs", {"appliedFacets": facets, "limit": 20,
-                                                 "offset": offset, "searchText": term}, retries=1)
+                # A company still rate limited after the pace's retries is better
+                # skipped and caught up next run (per company windows) than waited on.
+                data = WORKDAY_PACE.call(lambda: post_json(
+                    f"{api}/jobs", {"appliedFacets": facets, "limit": 20, "offset": offset,
+                                    "searchText": term}, retries=0))
             except FetchError as e:
                 errors.append(str(e))
-                break
+                return True
             rows = data.get("jobPostings", []) or []
             ages = [_workday_age_days(j.get("postedOn", "")) for j in rows]
             page_too_old = since_days is not None and rows and all(
@@ -197,16 +229,37 @@ def fetch_workday(co: dict, terms: list[str], since_days: float | None = None) -
                     posted_at=posted,
                 ))
             if len(rows) < 20 or page_too_old:
-                break
+                return True
             offset += 20
-    if errors and len(errors) >= len(terms):
+        return False
+
+    if facets or "terms" in co:
+        # With facets the filter already narrows to the right job families, so one
+        # empty search reads them all, newest first: far fewer requests than one
+        # search per term, and nothing hinges on keyword matching.
+        searches = co.get("terms", [""])
+        for term in searches:
+            search(term, 300 if facets else 100)      # 15 pages for one curated search, 5 per keyword
+    elif since_days is not None and since_days <= SINGLE_SEARCH_DAYS:
+        searches = [""]
+        if not search("", 20 * SINGLE_SEARCH_PAGES):
+            # A very busy company: the window did not fit in the page cap, so
+            # fall back to the keyword searches for what is left
+            searches = terms
+            for term in terms:
+                search(term, 100)
+    else:
+        searches = terms
+        for term in terms:
+            search(term, 100)                         # 5 pages per keyword
+    if errors and len(errors) >= len(searches):
         raise FetchError(errors[0])            # every search failed: report the source as failed
     return out
 
 
 def workday_detail(p: Posting, co: dict) -> None:
     api, _ = _workday_base(co)
-    d = get_json(api + p.ext_id, retries=1).get("jobPostingInfo", {})
+    d = WORKDAY_PACE.call(lambda: get_json(api + p.ext_id, retries=0)).get("jobPostingInfo", {})
     p.description = html_to_text(d.get("jobDescription"))
     p.salary_min, p.salary_max, p.salary_text = parse_salary_range(p.description)
     if d.get("startDate"):

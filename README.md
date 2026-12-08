@@ -247,7 +247,7 @@ of `companies.toml`. Without a Sheet, `data/roles.csv` is the tracker and
 - [x] Per company lookback windows; first search takes every open role
 - [x] Pay midpoint and IC step down scoring rules
 - [x] Skip roles already applied to; skip aggregators
-- [x] LinkedIn safety net (built, now off because LinkedIn refuses automated searches; see Backlog 7)
+- [x] LinkedIn safety net (built, now off because LinkedIn refuses automated searches; see Backlog 3)
 - [x] Companies tab in the tracker decides who is searched (add, uncheck, delete,
   feed lookup, Readable column, turned off after 5 failed searches in a row)
 - [x] Pay override for product titles without a seniority word
@@ -276,6 +276,14 @@ of `companies.toml`. Without a Sheet, `data/roles.csv` is the tracker and
   settings.toml; turning one back on restarts the clock)
 - [x] Notifications on the dashboard for companies a search paused, with the
   reason and a Dismiss button
+- [x] Workday refresh saves each company as it is read, so stopping it keeps
+  what it did; the next refresh starts with the oldest entries
+- [x] Workday refresh time limit (`workday_refresh_minutes`, 20); companies it
+  did not reach go first next time
+- [x] Workday refresh reuses the full description of a role it already saved
+- [x] Quiet Workday companies (no title match in `workday_quiet_days`, 21) are
+  read about once a day
+- [x] Workday refresh in batches (`workday_batch`, 0 for all), most overdue first
 
 ## Backlog
 Planned improvements, roughly in order. Runs still never apply to jobs or contact anyone.
@@ -288,6 +296,16 @@ Planned improvements, roughly in order. Runs still never apply to jobs or contac
 3. **LinkedIn and Indeed.** Possible future sources, tracked here. Both refuse
    automated searches today, so they come in only through access the sites
    allow, such as an official partner program.
+
+Optional, to make the Workday refresh faster or lighter if it still runs long:
+
+4. **Workday on its own schedule.** The home PC's refresh runs on its own clock
+   instead of just before each search. Searches take whatever the cache holds;
+   each company keeps its own window, so a company read after a search is
+   caught up by the next one.
+5. **Several Workday servers at once.** Companies sit on different Workday
+   servers; read one company at a time per server, a few servers in parallel,
+   with the same gentle pace on each.
 
 ## Layout
 - `jobfinder/`: fetchers, filters, dedup, windows, the Workday cache, recording

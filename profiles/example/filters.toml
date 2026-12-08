@@ -84,7 +84,8 @@ max_catchup_days = 7
 # since a role posted long ago may still be open. If that is more than
 # new_company_max_matches title matches or new_company_max_jobs postings, it
 # looks back this far instead, narrowed (21, 14, 10, 7, 5, 3, 2, 1 days) until
-# it is under both. Workday first searches always use the day window.
+# it is under both. Workday first searches start from the day window and are
+# narrowed the same way.
 new_company_lookback_days = 30
 new_company_max_matches = 100
 new_company_max_jobs = 1000
@@ -99,6 +100,16 @@ workday_per_run = 3
 # Workday (data center networks are throttled) and saves data/workday_cache.json;
 # cloud runs read that file. "live": each run calls Workday directly.
 workday_source = "live"
+# Home PC refresh of the Workday cache (scripts/workday_refresh.py). It stops
+# before the next company once past this many minutes; companies it did not
+# reach go first next time. 0 means no limit.
+workday_refresh_minutes = 20
+# A company with no title match in this many days is read about once a day
+# instead of every refresh.
+workday_quiet_days = 21
+# Companies read per refresh, most overdue first, so smaller refreshes can run
+# more often. 0 reads every company that is due.
+workday_batch = 0
 
 [boards]
 # Aggregators and staffing firms that repost other companies' jobs, often
