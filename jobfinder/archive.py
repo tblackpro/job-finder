@@ -1,9 +1,12 @@
 """Roles Archive: old roles the user is done with leave the Roles tab.
 
 Once a day (the first run of the day that reaches step 7) the run's Claude
-session reads Status (A) and Dedup Key (V) for every row of the Roles tab,
-saves them to out/archive_cells.json and runs `python -m jobfinder archive
-plan`. A role whose Status is one of [tracker] archive_statuses (Ignored,
+session reads Status (A) and Dedup Key (V) for the bottom of the Roles tab,
+from the first row old enough to move (the row order tracker_status.py keeps
+says where that is), saves them to out/archive_cells.json and runs
+`python -m jobfinder archive plan`. If a key read there is not the role the
+order expects (the tab was sorted), plan asks for every row once instead.
+Before any order is saved, the read is every row. A role whose Status is one of [tracker] archive_statuses (Ignored,
 Passed, Rejected, Closed) and that was found more than archive_after_days ago
 moves to the Roles Archive tab: one applyEdits copies its whole row there
 (Status and My Notes as the user left them) and then deletes it from Roles, so
@@ -12,8 +15,8 @@ either both happen or neither does.
   - Nothing is lost locally: data/roles.csv keeps every role, so an archived
     role is never added again, and data/sheet_status.json keeps its status,
     so archived Passed and Rejected roles still count as worked through.
-  - The full read also refreshes the status of every role in
-    data/sheet_status.json, not only the last 10 days' (see tracker_status.py).
+  - The read also refreshes the status of the roles it covers in
+    data/sheet_status.json; the last 10 days come from the status read.
   - At most MAX_ROWS rows move in one run, the oldest first, so one update
     stays well under the Sheet's size limit. The rest move the next day.
   - Status and My Notes are never changed. Moving the row whole is the one
@@ -31,6 +34,7 @@ ARCHIVE = "Roles Archive"
 LAST_COL = "V"
 CELLS = OUT / "archive_cells.json"
 PLAN = OUT / "archive_plan.json"
+RANGE = OUT / "archive_range.json"
 MAX_ROWS = 150                       # 150 rows x 22 columns: about 3,300 cells a run
 DEFAULT_DAYS = 30
 DEFAULT_STATUSES = ["Ignored", "Passed", "Rejected", "Closed"]
@@ -65,11 +69,29 @@ def check(now: dt.datetime | None = None, log=print) -> int:
     if not old:
         log(f"SKIP: no role on the Roles tab was found more than {days} days ago")
         return 0
-    log(f"READ: readCells Roles A2:A<last row> (parts of 2,000 rows if larger) and V2:V<last row> "
-        f"in parts of {T.KEY_PART} rows (V2:V{T.KEY_PART + 1}, V{T.KEY_PART + 2}:V{2 * T.KEY_PART + 1}, ...; "
-        "last row from readSheets), save them all as a JSON list to out/archive_cells.json, "
-        "then run: python -m jobfinder archive plan")
+    pred = T.predicted_order(snap)
+    if pred is None:
+        T._save(RANGE, {"full": True})
+        return _ask_full(log)
+    keys = {r["Dedup Key"] for r in old}
+    rows = [i + 2 for i, k in enumerate(pred) if k in keys]
+    if not rows:
+        log(f"SKIP: no role found more than {days} days ago is on the Roles tab")
+        return 0
+    first, last = min(rows), len(pred) + 1
+    T._save(RANGE, {"first": first, "last": last, "predicted": pred})
+    log(f"READ: readCells Roles A{first}:A{last} and {', '.join(T.key_parts(first, last))} "
+        "(one readCells for each; a result too large to show is saved to a file: put {\"saved\": \"<path>\"} "
+        "in its place), save them all as a JSON list to out/archive_cells.json, then run: python -m jobfinder archive plan")
     return 0
+
+
+def _ask_full(log, why: str = "") -> int:
+    log((why + ": " if why else "READ: ") + "readCells Roles A2:A<last row> and V2:V<last row> in parts of "
+        f"{T.KEY_PART} rows (V2:V{T.KEY_PART + 1}, V{T.KEY_PART + 2}:V{2 * T.KEY_PART + 1}, ...; last row from "
+        "readSheets; a result too large to show is saved to a file: put {\"saved\": \"<path>\"} in its place), "
+        "save them all as a JSON list to out/archive_cells.json, then run: python -m jobfinder archive plan")
+    return 2 if why else 0
 
 
 def plan(raw, now: dt.datetime | None = None, log=print) -> int:
@@ -77,15 +99,27 @@ def plan(raw, now: dt.datetime | None = None, log=print) -> int:
     from .store import read_roles
     now = now or now_local()
     days, statuses = settings()
-    rows = T.parse(raw)
+    rows = {n: r for n, r in T.parse(raw).items() if r.get("key")}
     snap = T._load(T.SNAPSHOT, {})
     roles = snap.setdefault("roles", {})
     local = {r["Dedup Key"]: r for r in read_roles()}
     archived = {k for k, v in roles.items() if v.get("archived")}
-    expected = len(set(local) - archived)
+    rng = T._load(RANGE, {})
+    part = bool(rng.get("predicted")) and not rng.get("full")
+    expected = (rng["last"] - rng["first"] + 1) if part else len(set(local) - archived)
     if not rows or len(rows) < expected / 2:
         log(f"Roles tab read has {len(rows)} rows, about {expected} expected; taken as a bad read, nothing archived")
         return 1
+    if part:
+        pred = rng["predicted"]
+        wrong = [n for n, r in sorted(rows.items()) if n - 2 >= len(pred) or pred[n - 2] != r["key"]]
+        if wrong:
+            T._save(RANGE, {"full": True})
+            return _ask_full(log, f"Row {wrong[0]} is not the role expected there (the tab was sorted?), so every row once")
+        order = pred[:rng["first"] - 2] + [rows[n]["key"] for n in sorted(rows)]
+    else:
+        order = [rows[n]["key"] for n in sorted(rows)]
+    snap["order"], snap["pending"] = order, []
 
     cutoff = now - dt.timedelta(days=days)
     picks = []
@@ -106,6 +140,7 @@ def plan(raw, now: dt.datetime | None = None, log=print) -> int:
     left = len(due) - len(picks)
     snap["archive_checked"] = _today(now)
     T._save(T.SNAPSHOT, snap)
+    RANGE.unlink(missing_ok=True)
 
     if not picks:
         if PLAN.exists():

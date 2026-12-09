@@ -21,7 +21,7 @@ and runs that failed whenever the computer went to sleep.
 ## Summary
 1. **Finds roles** from companies' own job systems (Greenhouse, Ashby, Lever,
    SmartRecruiters, Workable, iCIMS, Workday, Rippling, Radancy and Avature),
-   on a schedule several times a day, in the cloud.
+   in the cloud, at the hours the job seeker picks or on demand.
 2. **Screens them in code** for the clear cut rules: title and level, posting
    date, remote or commutable location, pay floor, roles already applied to,
    and job aggregators.
@@ -36,14 +36,19 @@ and runs that failed whenever the computer went to sleep.
    paused and marked, so a broken feed never fails silently, and one that adds
    no new role in 180 days is paused too. The dashboard lists both under
    Notifications.
-6. **Scores any pasted posting** on a companion page with the same rubric,
-   catches roles already tracked, and queues new ones for the next run.
+6. **Scores any pasted posting** on a companion page, the Job Search
+   Workbench, with the same rubric, catches roles already tracked, and queues
+   new ones and new scores for the next search.
 7. **Writes a tailored resume and a cover letter for one role** when asked, as
    Word files. Resume edits arrive as tracked changes to accept or reject, and
    both use only experience the profile confirms.
 8. **Manages the company list from that page too.** Add a company by name or
    careers link, star it, pause or resume it, or remove it; the next search
    applies the change.
+9. **Tailors any tracked role in one click.** The dashboard's Tailor link opens
+   the workbench with the role, its posting and its scores filled in.
+10. **Lets the job seeker run it.** Pick the hours searches run, up to 10 a day,
+    or start one now. One search runs at a time.
 
 ## Features
 
@@ -51,10 +56,11 @@ and runs that failed whenever the computer went to sleep.
 - **Reads employers' own job systems.** Greenhouse, Ashby, Lever, SmartRecruiters,
   Workable, iCIMS, Workday, Rippling, Radancy and Avature, with full descriptions
   and posted pay.
-- **Runs on a schedule, several times a day, in the cloud.** No computer needed,
-  except for Workday.
+- **Runs in the cloud at the hours the job seeker picks,** up to 10 a day, or on
+  demand. No computer needed, except for Workday.
 - **Workday from a home connection.** Workday throttles cloud networks, so a small
-  background task on a home PC reads Workday companies before each cloud run.
+  background task on a home PC reads Workday companies on its own schedule and
+  saves them; each search uses what it saved last.
 - **A lookback window per company.** A company that failed or was skipped catches
   up on its next run, so no posting is lost.
 - **A careful first search.** A newly added company's first search takes every
@@ -101,7 +107,8 @@ and runs that failed whenever the computer went to sleep.
   is paused with a note saying why (the number of days is a setting). Turning it
   back on starts a fresh 180 days.
 - **Low cost to run.** A run skips reading the company list when nobody has
-  edited the spreadsheet.
+  edited the spreadsheet, reads only the Status column of recent roles plus the
+  few role keys it needs, and the daily archive check reads only the oldest rows.
 
 ### Dashboard
 - **A live view of the tracker.** Headline counts, then a sortable and resizable
@@ -111,7 +118,11 @@ and runs that failed whenever the computer went to sleep.
   was last searched and any run note, with favorites first, a filter and a name
   search.
 - **Run history and health.** Each search's postings read, roles added, missed
-  sources and Workday refresh status.
+  sources and Workday refresh status, the latest 100 in their own scrolling box.
+  A search started with Run now is labeled Run now.
+- **Tailor from the dashboard.** Each role has a Tailor link that opens the
+  workbench with the role, its posting and the tracker's scores filled in, ready
+  for a tailored resume or cover letter with no paste and no new score.
 - **One click to a company's roles.** A company name in the Companies view
   filters the roles grid to that company.
 - **Notifications.** Companies a search paused in the last 60 days, for failing
@@ -131,6 +142,13 @@ and runs that failed whenever the computer went to sleep.
   opens to show the text scoring reads.
 - **Recent evaluations stay on the page.** A click reopens one with its scores
   and summary.
+- **Send a new score to the tracker.** Score a tracked role again and one click
+  queues the new score; the next search writes it to that role's row, never
+  touching Status or notes.
+- **Dispute a score or add context.** Tell Claude what the profile missed. It
+  updates the background document (no number the job seeker did not give),
+  shows the change with an Undo, scores again, and the next search reads the
+  same facts.
 - **A tailored resume for one role, on demand.** One click asks Claude to aim
   the base Word resume at that role. Every edit comes back as a Word tracked
   change to accept or reject, uses only experience the profile confirms, and
@@ -150,7 +168,7 @@ and runs that failed whenever the computer went to sleep.
   pause or resume its searches, or remove it. A pause or removal counts in the
   very next search, which also updates the tracker.
 - **Run a search now.** One click starts the same search the schedule runs,
-  about a minute later. Only one search runs at a
+  about a minute later, and takes the queue with it. Only one search runs at a
   time: a search that finds another running stops and says so.
 - **Search times.** Pick the hours searches run each day, up to 10, on the
   workbench: add, change or remove a time and save. Each search takes
@@ -179,6 +197,8 @@ and runs that failed whenever the computer went to sleep.
 | Pay can prove seniority | A "Product Manager" title with no seniority word is often a senior role at a bigger company. A posted pay midpoint above the profile's floor lets it through; no posted pay means no proof. |
 | The spreadsheet decides who is searched | The job seeker manages the list where they already work, without editing config files. Runs skip reading it when nobody has edited it, so the list costs nothing on most runs. |
 | Only confirmed experience counts | The evaluator never invents experience, metrics or frameworks; anything unconfirmed is listed as a gap to close. |
+| Pages hand changes to the next search | The platform lets a page read the spreadsheet but not change it. So the workbench queues roles, scores and company changes, and each search carries that queue in its own task, with no step waiting for an approval. |
+| Read only what a run needs | Each run copies what it reads from the spreadsheet into its own work, which costs time and usage. So it reads the Status column of recent roles, then only the few role keys that changed, and the archive reads only the oldest rows. |
 
 ## What did not work, and what replaced it
 - **LinkedIn and Indeed.** LinkedIn refuses automated searches that identify
@@ -187,7 +207,7 @@ and runs that failed whenever the computer went to sleep.
   instead and treats boards as out of scope.
 - **Workday from the cloud.** Workday throttles data center networks (both the
   Claude cloud and GitHub's runners), but answers a home connection. So a small
-  windowless task on a home PC reads the Workday companies before each cloud run
+  windowless task on a home PC reads the Workday companies on its own schedule
   and saves the results to `data/workday_cache.json`, which the cloud run
   scores. If the PC is asleep, those companies simply wait.
 - **One lookback window for everything.** A company that failed or was
@@ -196,7 +216,7 @@ and runs that failed whenever the computer went to sleep.
   day window, narrowed automatically, if that would flood the run.
 
 ## Screenshots
-The dashboard and the Evaluate a Posting page with sample results for the
+The dashboard and the Job Search Workbench with sample results for the
 fictional example profile. The companies, roles and scores are made up for
 illustration.
 
@@ -208,9 +228,9 @@ illustration.
 
 ![Dashboard: run history and source health](docs/screenshots/runs.png)
 
-![Evaluate a Posting: a pasted posting scored with the same rubric, with a tailored resume and cover letter one click away](docs/screenshots/evaluate.png)
+![Job Search Workbench: a pasted posting scored with the same rubric, with a tailored resume and cover letter one click away](docs/screenshots/evaluate.png)
 
-![Evaluate a Posting: add or manage companies, and what waits for the next run](docs/screenshots/evaluate-queue.png)
+![Job Search Workbench: add or manage companies, what waits for the next search, search times and Run now](docs/screenshots/evaluate-queue.png)
 
 ## How it works
 ```
@@ -350,12 +370,12 @@ Optional, to make the Workday refresh faster or lighter if it still runs long:
 - `jobfinder/`: fetchers, filters, dedup, windows, the Workday cache, recording
 - `evaluator/`: the scoring rubric and its JSON schema
 - `profiles/example/`: a fictional job seeker; `profiles/_template/` to start your own
-- `dashboard/`: the live dashboard page and the Evaluate a Posting page
+- `dashboard/`: the live dashboard page and the Job Search Workbench (`evaluate.html`)
 - `tests/`: the automated tests, each run in a temporary copy with fictional data
 - `CLAUDE.md`: the procedure a scheduled Claude run follows
 
 ## Built with
 Claude Code (Claude Opus) for design and implementation, Claude scheduled cloud
 runs for the searches, a Claude Sheet as the tracker, a Claude dashboard
-artifact for the live view, and a Claude artifact for evaluating postings and
-writing Word files.
+artifact for the live view, and a Claude artifact, the Job Search Workbench, for
+evaluating postings, writing Word files and setting search times.

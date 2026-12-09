@@ -737,7 +737,7 @@
     for (const r of d.data.slice(0, 100)) {
       const tr = tbody.insertRow();
       tr.dataset.key = encodeURIComponent(jdText(r['Run At']));
-      tr.insertCell().textContent = jdWhen(r['Run At']);
+      tr.insertCell().textContent = jdWhen(r['Run At']) + (/^Run now/.test(jdText(r['Run Slot'])) ? ' (Run now)' : '');
       const res = tr.insertCell(); res.textContent = jdText(r['Result']); if (jdText(r['Result']) === 'Failed') res.className = 'jd-fail';
       for (const k of ['Fetched', 'New', 'Added']) { const td = tr.insertCell(); td.className = 'jd-num'; td.textContent = jdFmt(r[k]); }
       tr.insertCell().textContent = jdText(r['Failed Sources']) || 'None';

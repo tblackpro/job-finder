@@ -48,7 +48,7 @@ stopping. A lock older than 90 minutes is treated as left by a run that stopped.
    --after <revision it returned>` (step 7's readSheets comes after it, so
    step 7 does not count it). Report what pull printed. If the Sheet cannot be reached, or `[tracker]` has no sheet_id,
    skip this step: the last statuses in `data/sheet_status.json` stand.
-0c. The Evaluate a Posting page's queue (see `jobfinder/inbox.py`). With the
+0c. The Job Search Workbench's queue (see `jobfinder/inbox.py`). With the
    Claude Code Remote connector, list cloud tasks and read the one named
    exactly `[tracker]` inbox_name in `config/settings.toml` (if several, the
    most recently updated); save its prompt text, exactly as it is, to
@@ -133,10 +133,12 @@ stopping. A lock older than 90 minutes is treated as left by a run that stopped.
      `applyEdits` edits list, in order, each on the revision the last returned.
      Then run `python -m jobfinder companies written`.
    - Roles Archive (see `jobfinder/archive.py`): `python -m jobfinder archive
-     check`. On SKIP go on. On READ, `readCells` Roles `A2:A<last>` and
-     `V2:V<last>` (last row of this step's readSheets `filledRange`, after the
-     rows you inserted; parts of 2,000 rows if larger), save them as a JSON list
-     to `out/archive_cells.json`, then `python -m jobfinder archive plan`. If it
+     check`. On SKIP go on. On READ, `readCells` each range it names (usually
+     the bottom of Roles, from the first row old enough to move; a result too
+     large to show is saved to a file: put `{"saved": "<that path>"}` in its
+     place), save them as a JSON list
+     to `out/archive_cells.json`, then `python -m jobfinder archive plan`. If plan
+     exits 2 (the tab was sorted), read every row as it names and run plan again. If it
      wrote `out/archive_plan.json`, `readCells` each `verify` cell; if any differs,
      skip and say so. Otherwise, if readSheets lists no `Roles Archive` tab, send
      `setup_if_missing` as one `applyEdits`; then `edits` as one `applyEdits`
@@ -208,8 +210,8 @@ format the rubric describes.
 - `jobfinder/`: Python package, standard library only (API mode adds `anthropic`)
 - `evaluator/`: `rubric.md` and `schema.json`, shared by every evaluation path
   (after changing them, run `python scripts/build_evaluate.py` and republish the
-  Evaluate a Posting page, which carries its own copy)
-- `profiles/<name>/` is also the Evaluate a Posting page's profile: after changing
+  Job Search Workbench, which carries its own copy)
+- `profiles/<name>/` is also the Job Search Workbench's profile: after changing
   a profile file, upload the same text on the page so the page and the runs
   score alike.
 - `profiles/<name>/`: everything specific to one job seeker; `_template/` for new users

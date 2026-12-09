@@ -223,6 +223,37 @@ class Archive(unittest.TestCase):
         self.assertEqual([e["rows"] for e in edits if e["kind"] == "deleteRows"], ["5", "3"])
         self.assertEqual([e["toTopLeft"] for e in edits if e["kind"] == "copyCells"], ["A2", "A3"])
 
+    def save_order(self, keys):
+        snap = SB.read_json("data/sheet_status.json") if SB.exists("data/sheet_status.json") else {}
+        snap.update(order=keys, pending=[])
+        SB.write_json("data/sheet_status.json", snap)
+
+    def test_with_a_saved_order_only_the_bottom_is_read(self):
+        self.save_order(["k-new", "k-recent-ignored", "k-old-applying", "k-old-passed", "k-old-ignored"])
+        rc, out = SB.cli("archive", "check")
+        self.assertIn("READ: readCells Roles A4:A6 and V4:V6", out)
+        SB.write_json("out/archive_cells.json", [cells("A", 4, ["Applying", "Passed", "Ignored"]),
+                                                  cells("V", 4, ["k-old-applying", "k-old-passed", "k-old-ignored"])])
+        rc, out = SB.cli("archive", "plan")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(SB.read_json("out/archive_plan.json")["keys"], ["k-old-passed", "k-old-ignored"])
+        SB.cli("archive", "written")
+        self.assertEqual(SB.read_json("data/sheet_status.json")["order"], ["k-new", "k-recent-ignored", "k-old-applying"])
+
+    def test_a_sorted_tab_reads_every_row_once(self):
+        self.save_order(["k-new", "k-recent-ignored", "k-old-applying", "k-old-passed", "k-old-ignored"])
+        SB.cli("archive", "check")
+        SB.write_json("out/archive_cells.json", [cells("A", 4, ["Ignored", "Passed", "Applying"]),
+                                                  cells("V", 4, ["k-old-ignored", "k-old-passed", "k-old-applying"])])
+        rc, out = SB.cli("archive", "plan")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("so every row once", out)
+        self.assertFalse(SB.exists("out/archive_plan.json"))
+        SB.write_json("out/archive_cells.json", self.raw)
+        rc, out = SB.cli("archive", "plan")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(SB.read_json("data/sheet_status.json")["order"][0], "k-new")
+
     def test_nothing_old_skips_and_bad_read_is_refused(self):
         SB.reset()
         ST.upsert_roles([role("k-new", 1)])
