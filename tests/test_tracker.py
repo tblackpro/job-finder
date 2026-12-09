@@ -1,6 +1,7 @@
 """The tracker Sheet's Roles tab: Status read back, unread roles marked Ignored,
 old finished roles moved to the Roles Archive tab, and the rows a run sends."""
 import datetime as dt
+import json
 import unittest
 
 from tests.sandbox import Sandbox
@@ -49,9 +50,85 @@ class Statuses(unittest.TestCase):
     def read(self, statuses, keys):
         return [cells("A", 2, statuses), cells("V", 2, keys)]
 
-    def test_range_covers_the_last_14_days(self):
+    def test_range_covers_the_last_10_days(self):
         rc, out = SB.cli("statuses", "range")
-        self.assertIn("Read Roles A2:A5 and V2:V5 (4 roles found in the last 14 days)", out)
+        self.assertIn("Read Roles A2:A5 and V2:V5 (4 roles found in the last 10 days; no row order saved yet", out)
+
+    def test_after_one_full_read_only_status_and_a_few_keys_are_read(self):
+        SB.cli("statuses", "range")
+        SB.write_json("out/roles_status_cells.json",
+                      self.read(["New", "Applied", "New", "Passed"], ["k-today", "k-applied", "k-stale", "k-passed"]))
+        self.assertEqual(SB.cli("statuses", "pull")[0], 0)
+        self.assertEqual(SB.read_json("data/sheet_status.json")["order"], ["k-today", "k-applied", "k-stale", "k-passed"])
+        self.assertEqual(SB.jf.sheet._row_of("k-stale"), {"row": 4}, "a score update knows its row")
+        self.assertEqual(SB.jf.sheet._row_of("k-unknown"), {})
+        # The run adds a role at the top; record notes it
+        ST.upsert_roles([role("k-new", 0)])
+        T.note_inserted(["k-new"])
+        rc, out = SB.cli("statuses", "range")
+        self.assertIn("Read Roles A2:A6 (5 roles found in the last 10 days), then run pull", out)
+        # Status only: k-applied became Interviewing, k-stale is Ignored as written last time
+        a = cells("A", 2, ["New", "New", "Interviewing", "Ignored", "Passed"])
+        SB.write_json("out/roles_status_cells.json", [a])
+        rc, out = SB.cli("statuses", "pull")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("Dedup Keys needed for 3 rows", out)       # rows 2, 4 (changed) and 6, the samples
+        self.assertEqual(SB.read_json("out/status_keys.json")["ranges"], ["V2:V6"])
+        keys = ["k-new", "k-today", "k-applied", "k-stale", "k-passed"]
+        SB.write_json("out/roles_status_cells.json", [a, cells("V", 2, keys)])
+        rc, out = SB.cli("statuses", "pull")
+        self.assertEqual(rc, 0, out)
+        snap = SB.read_json("data/sheet_status.json")
+        self.assertEqual(snap["roles"]["k-applied"]["status"], "Interviewing")
+        self.assertEqual(snap["order"], keys)
+        self.assertEqual(snap["pending"], [])
+        self.assertFalse(SB.exists("out/status_writeback.json"))
+
+    def test_only_the_needed_keys_when_nothing_changed(self):
+        SB.cli("statuses", "range")
+        keys = ["k-today", "k-applied", "k-stale", "k-passed"]
+        SB.write_json("out/roles_status_cells.json", self.read(["New", "Applied", "New", "Passed"], keys))
+        SB.cli("statuses", "pull")
+        SB.cli("statuses", "range")
+        a = cells("A", 2, ["New", "Applied", "Ignored", "Passed"])
+        samples = [cells("V", 2, ["k-today"]), cells("V", 4, ["k-stale"]), cells("V", 5, ["k-passed"])]
+        SB.write_json("out/roles_status_cells.json", [a] + samples)
+        rc, out = SB.cli("statuses", "pull")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("3 Dedup Keys read", out)
+
+    def test_a_sorted_tab_asks_for_every_key_once(self):
+        SB.cli("statuses", "range")
+        keys = ["k-today", "k-applied", "k-stale", "k-passed"]
+        SB.write_json("out/roles_status_cells.json", self.read(["New", "Applied", "New", "Passed"], keys))
+        SB.cli("statuses", "pull")
+        SB.cli("statuses", "range")
+        a = cells("A", 2, ["Passed", "Applied", "Ignored", "New"])   # the user sorted it the other way up
+        SB.write_json("out/roles_status_cells.json", [a, cells("V", 2, ["k-passed"]), cells("V", 4, ["k-stale"]),
+                                                      cells("V", 5, ["k-today"])])
+        rc, out = SB.cli("statuses", "pull")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("every key is needed once", out)
+        self.assertEqual(SB.read_json("out/status_keys.json")["ranges"], ["V2:V5"])
+        SB.write_json("out/roles_status_cells.json", [a, cells("V", 2, ["k-passed", "k-applied", "k-stale", "k-today"])])
+        rc, out = SB.cli("statuses", "pull")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(SB.read_json("data/sheet_status.json")["order"], ["k-passed", "k-applied", "k-stale", "k-today"])
+
+    def test_a_read_saved_to_a_file_is_used_as_it_is(self):
+        SB.cli("statuses", "range")
+        big = SB.root / "saved_read.txt"
+        a = cells("A", 2, ["New", "Applied", "New", "Passed"])
+        big.write_text(json.dumps([{"type": "text", "text": "<artifact-content-authored-by-others/> " + json.dumps(a)}]),
+                       encoding="utf-8")
+        SB.write_json("out/roles_status_cells.json",
+                      [{"saved": str(big)}, cells("V", 2, ["k-today", "k-applied", "k-stale", "k-passed"])])
+        rc, out = SB.cli("statuses", "pull")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(SB.read_json("data/sheet_status.json")["roles"]["k-applied"]["status"], "Applied")
+
+    def test_key_ranges_join_rows_close_together(self):
+        self.assertEqual(T.key_ranges([2, 5, 40, 41, 100]), ["V2:V5", "V40:V41", "V100"])
 
     def test_keys_are_read_in_parts(self):
         T = SB.jf.tracker_status

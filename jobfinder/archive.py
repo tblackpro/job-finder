@@ -13,7 +13,7 @@ either both happen or neither does.
     role is never added again, and data/sheet_status.json keeps its status,
     so archived Passed and Rejected roles still count as worked through.
   - The full read also refreshes the status of every role in
-    data/sheet_status.json, not only the last 14 days' (see tracker_status.py).
+    data/sheet_status.json, not only the last 10 days' (see tracker_status.py).
   - At most MAX_ROWS rows move in one run, the oldest first, so one update
     stays well under the Sheet's size limit. The rest move the next day.
   - Status and My Notes are never changed. Moving the row whole is the one
@@ -161,6 +161,7 @@ def written(now: dt.datetime | None = None, log=print) -> int:
     for k in p["keys"]:
         roles.setdefault(k, {})["archived"] = _today(now)
     T._save(T.SNAPSHOT, snap)
+    T.note_removed(p["keys"])
     PLAN.unlink()
     log(f"Moved {p['count']} roles to the Roles Archive tab")
     return 0

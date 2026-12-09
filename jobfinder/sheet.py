@@ -92,6 +92,15 @@ def run_row(r: dict) -> list:
     return [_cell(c, r.get(c)) for c in SHEET_RUN_COLUMNS]
 
 
+def _row_of(key: str) -> dict:
+    """The Roles row a score update goes to, from the row order the status read
+    keeps (before this run's rows go in), so the session reads one cell to check
+    it instead of every Dedup Key. Empty when the order does not hold the key."""
+    from .tracker_status import predicted_order
+    order = predicted_order() or []
+    return {"row": order.index(key) + 2} if key in order else {}
+
+
 def score_cells(u: dict) -> list:
     """Roles columns D to G (Overall, Cold, Warm Score, Recommendation) for a score update."""
     return [_cell("Overall Score", u["overall"]), _cell("Cold Score", u["cold"]),
@@ -114,6 +123,6 @@ def write_sheet_rows(added: list[dict], run: dict, scores: list[dict] | None = N
         "roles": [role_row(r) + [posting_cell(postings.get(r["Dedup Key"], ""), cap)] for r in added],
         "dedup_keys": [r["Dedup Key"] for r in added],
         "run_log": run_row(run),
-        "score_updates": [{"key": u["key"], "cells": score_cells(u)} for u in scores or []],
+        "score_updates": [dict({"key": u["key"], "cells": score_cells(u)}, **_row_of(u["key"])) for u in scores or []],
     }
     (OUT / "sheet_rows.json").write_text(json.dumps(payload, indent=1), encoding="utf-8")

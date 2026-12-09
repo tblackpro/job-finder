@@ -3,11 +3,21 @@
 Each run's Claude session runs `python -m jobfinder statuses range`, which
 names the rows to read: the top of the Roles tab, as many rows as roles found
 in the last RECENT_DAYS days (new roles are inserted at the top). It reads
-Status (A) and Dedup Key (V, in parts of KEY_PART rows) for those rows, saves them to
-out/roles_status_cells.json and runs `python -m jobfinder statuses pull`. So
-the read stays the same size however long the tracker grows. Older roles keep
-the status last read for them. Company, title and when a role was found
-come from data/roles.csv by its Dedup Key, so the read stays small.
+Status (A) for those rows, saves it to out/roles_status_cells.json and runs
+`python -m jobfinder statuses pull`. Older roles keep the status last read for
+them. Company, title and when a role was found come from data/roles.csv.
+
+The session cannot save a read straight to a file: it writes out every
+character, so the read must stay small. Dedup Keys (V) are long, so they are
+read only where needed. data/sheet_status.json keeps the tab's row order from
+the last read ("order", top down); `record` puts each run's new rows on top
+("pending", applied at the next range) and the archive drops the rows it
+moves. pull compares each row's Status with the status last read for the role
+expected there, and asks (exit 2) for the Dedup Keys of rows whose Status
+changed, rows due to be marked Ignored, and three sample rows. If a key read
+is not the role expected (the tab was sorted, or a run's rows never reached
+it), it asks for every key once, in parts of KEY_PART rows, and the order is
+learned again.
 
   - The statuses are kept in data/sheet_status.json. A role marked Applying,
     Applied, Interviewing, Offer, Rejected or Passed joins the application
@@ -33,12 +43,14 @@ SNAPSHOT = DATA / "sheet_status.json"
 WRITEBACK = OUT / "status_writeback.json"
 
 IGNORE_AFTER_HOURS = 72
-RECENT_DAYS = 14
+RECENT_DAYS = 10
 # Dedup Keys are long (about 100 characters a row in the read), so column V is
 # read in parts of this many rows: 760 rows in one read (78,000 characters) was
 # more than a tool result may hold (Dec 8 noon run).
 KEY_PART = 300
 RANGE = OUT / "status_range.json"
+# Dedup Keys a few rows apart are read as one range, so the reads stay few
+KEY_GAP = 25
 WORKED = {"Applying", "Applied", "Interviewing", "Offer", "Rejected", "Passed"}
 # Roles tab columns this reads (letters as in the Sheet)
 COLS = {"A": "status", "V": "key"}
@@ -77,9 +89,25 @@ def _text(v) -> str:
     return str(v).strip().lstrip("'")
 
 
+def unwrap(raw) -> list:
+    """The reads a session saved: each a readCells result as returned, or
+    {"saved": "<path>"} naming the file Claude Code wrote a result too large to
+    show into (a JSON list of {"type": "text", "text": ...} blocks)."""
+    out = []
+    for p in raw if isinstance(raw, list) else [raw]:
+        if isinstance(p, dict) and p.get("saved"):
+            from pathlib import Path
+            blocks = json.loads(Path(p["saved"]).read_text(encoding="utf-8"))
+            text = "".join(b.get("text", "") for b in blocks) if isinstance(blocks, list) else json.dumps(blocks)
+            out.append(json.loads(text[text.index("{"):text.rindex("}") + 1]))
+        else:
+            out.append(p)
+    return out
+
+
 def parse(raw) -> dict[int, dict]:
     """readCells results (a list of them, any column ranges) -> row -> fields."""
-    parts = raw if isinstance(raw, list) else [raw]
+    parts = unwrap(raw)
     rows: dict[int, dict] = {}
     for p in parts:
         p = p.get("value", p) if isinstance(p, dict) else p
@@ -92,7 +120,7 @@ def parse(raw) -> dict[int, dict]:
                 f = COLS.get(_letter(first + i))
                 if f:
                     rows.setdefault(int(n), {})[f] = _text(v)
-    return {n: r for n, r in rows.items() if n >= 2 and r.get("key")}
+    return {n: r for n, r in rows.items() if n >= 2}
 
 
 def found_at(r: dict) -> dt.datetime | None:
@@ -128,35 +156,125 @@ def key_parts(first: int, last: int) -> list[str]:
     return [f"V{s}:V{min(s + KEY_PART - 1, last)}" for s in range(first, last + 1, KEY_PART)]
 
 
+def predicted_order(snap: dict | None = None) -> list[str] | None:
+    """The Roles tab's Dedup Keys top down, as the last read left it plus the
+    rows runs have inserted since; None before any full read."""
+    snap = _load(SNAPSHOT, {}) if snap is None else snap
+    order = snap.get("order")
+    if order is None:
+        return None
+    for batch in snap.get("pending", []):          # oldest first; each went in at row 2
+        order = list(batch) + order
+    return order
+
+
+def note_inserted(keys: list[str]) -> None:
+    """record: these rows go in at the top of the Roles tab this run."""
+    if not keys:
+        return
+    snap = _load(SNAPSHOT, {})
+    if snap.get("order") is None:
+        return
+    snap.setdefault("pending", []).append(list(keys))
+    _save(SNAPSHOT, snap)
+
+
+def note_removed(keys) -> None:
+    """The archive moved these rows off the Roles tab."""
+    snap = _load(SNAPSHOT, {})
+    gone = set(keys)
+    if snap.get("order") is not None:
+        snap["order"] = [k for k in snap["order"] if k not in gone]
+    if snap.get("pending"):
+        snap["pending"] = [[k for k in b if k not in gone] for b in snap["pending"]]
+    _save(SNAPSHOT, snap)
+
+
+def key_ranges(rows: list[int]) -> list[str]:
+    """Column V for these rows: rows a few apart share a range, none over KEY_PART."""
+    out: list[list[int]] = []
+    for n in sorted(set(rows)):
+        if out and n - out[-1][1] <= KEY_GAP and n - out[-1][0] < KEY_PART:
+            out[-1][1] = n
+        else:
+            out.append([n, n])
+    return [f"V{a}" if a == b else f"V{a}:V{b}" for a, b in out]
+
+
 def plan_range(now: dt.datetime | None = None, log=print) -> int:
     n = max(1, recent_count(now))
     last = n + 1
-    ranges = [f"A2:A{last}"] + key_parts(2, last)
-    _save(RANGE, {"rows": n, "ranges": ranges})
-    each = "; one readCells for each" if len(ranges) > 2 else ""
-    log(f"Read Roles {ranges[0]} and {', '.join(ranges[1:])} ({n} roles found in the last {RECENT_DAYS} days{each})")
+    pred = predicted_order()
+    if pred is None:
+        ranges = [f"A2:A{last}"] + key_parts(2, last)
+        _save(RANGE, {"rows": n, "ranges": ranges, "predicted": None})
+        each = "; one readCells for each" if len(ranges) > 2 else ""
+        log(f"Read Roles {ranges[0]} and {', '.join(ranges[1:])} ({n} roles found in the last {RECENT_DAYS} days{each}; "
+            "no row order saved yet, so the keys too)")
+        return 0
+    _save(RANGE, {"rows": n, "ranges": [f"A2:A{last}"], "predicted": pred})
+    log(f"Read Roles A2:A{last} ({n} roles found in the last {RECENT_DAYS} days), then run pull: "
+        "it names the few Dedup Keys to read")
     return 0
+
+
+def _ask_keys(ranges: list[str], why: str, log) -> int:
+    _save(OUT / "status_keys.json", {"ranges": ranges})
+    log(f"{why}: read Roles {', '.join(ranges)} (one readCells for each), add each result to the list in "
+        f"out/roles_status_cells.json, keeping the reads already there, then run statuses pull again")
+    return 2
 
 
 def pull(raw, now: dt.datetime | None = None, log=print) -> int:
     from .pipeline import now_local
     now = now or now_local()
-    rows = parse(raw)
+    rows = {n: r for n, r in parse(raw).items() if "status" in r}
+    keyed = {n: r["key"] for n, r in parse(raw).items() if r.get("key")}
+    n_keys = len(keyed)
     from .store import read_roles
     local = {r["Dedup Key"]: r for r in read_roles()}
-    for r in rows.values():
-        lr = local.get(r["key"]) or {}
-        r.update(company=lr.get("Company", ""), title=lr.get("Title", ""),
-                 found=lr.get("Date Found", ""), slot=lr.get("Run Slot", ""))
     if not rows:
         log("Roles tab read came back empty; keeping the last statuses")
         return 1
     snap = _load(SNAPSHOT, {})
     prev = snap.get("roles", {})
-    expected = _load(RANGE, {}).get("rows")
+    plan = _load(RANGE, {})
+    expected = plan.get("rows")
     if expected and len(rows) < expected / 2:
         log(f"Roles tab read has {len(rows)} rows, {expected} were asked for; taken as a bad read")
         return 1
+    top, bottom = min(rows), max(rows)
+    full = all(n in keyed for n in rows)
+    pred = plan.get("predicted")
+    if not full:
+        if pred is None:
+            return _ask_keys(key_parts(top, bottom), "No row order saved yet", log)
+        expect = {n: pred[n - 2] for n in rows if 0 <= n - 2 < len(pred)}
+
+        def due(k):
+            lr = local.get(k) or {}
+            t = found_at({"found": lr.get("Date Found", ""), "slot": lr.get("Run Slot", "")})
+            return bool(t and now - t >= dt.timedelta(hours=IGNORE_AFTER_HOURS))
+        need = {top, bottom, sorted(rows)[len(rows) // 2]}        # samples: is the order still right?
+        for n, r in rows.items():
+            k = expect.get(n)
+            status = r.get("status") or "New"
+            if k is None or status != (prev.get(k, {}).get("status") or "New") or (status == "New" and due(k)):
+                need.add(n)
+        wrong = [n for n in need if n in keyed and keyed[n] != expect.get(n)]
+        if wrong:
+            return _ask_keys(key_parts(top, bottom), f"Row {wrong[0]} is not the role expected there (the tab "
+                             "was sorted, or a run's rows never reached it), so every key is needed once", log)
+        missing = sorted(n for n in need if n not in keyed)
+        if missing:
+            return _ask_keys(key_ranges(missing), f"Dedup Keys needed for {len(missing)} rows", log)
+        for n in rows:
+            keyed.setdefault(n, expect[n])
+    for n, r in rows.items():
+        r["key"] = keyed[n]
+        lr = local.get(r["key"]) or {}
+        r.update(company=lr.get("Company", ""), title=lr.get("Title", ""),
+                 found=lr.get("Date Found", ""), slot=lr.get("Run Slot", ""))
     ignore = []
     for n, r in sorted(rows.items()):
         t = found_at(r)
@@ -169,8 +287,13 @@ def pull(raw, now: dt.datetime | None = None, log=print) -> int:
                            "title": r.get("title", ""), "found": r.get("found", "")}
     read_keys = {r["key"] for r in rows.values()}
     changed = sorted(k for k in read_keys if prev.get(k, {}).get("status") not in (None, roles[k]["status"]))
-    snap.update({"read_at": now.isoformat(timespec="seconds"), "roles": roles})
+    window = [rows[n]["key"] for n in sorted(rows)]
+    seen = set(window)
+    below = [k for k in (pred or snap.get("order") or [])[len(window):] if k not in seen]
+    snap.update({"read_at": now.isoformat(timespec="seconds"), "roles": roles,
+                 "order": window + below, "pending": []})
     _save(SNAPSHOT, snap)
+    (OUT / "status_keys.json").unlink(missing_ok=True)
 
     if ignore:
         edits = []
@@ -187,7 +310,9 @@ def pull(raw, now: dt.datetime | None = None, log=print) -> int:
     counts: dict[str, int] = {}
     for v in (roles[k] for k in read_keys):
         counts[v["status"]] = counts.get(v["status"], 0) + 1
-    log(f"Roles tab: read {len(read_keys)} recent roles ({len(roles)} known); " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
+    log(f"Roles tab: read {len(read_keys)} recent roles ({len(roles)} known; "
+        + ("every Dedup Key read" if full else f"{n_keys} Dedup Keys read") + "); "
+        + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
     if changed:
         log(f"  Status changed since the last read: {len(changed)}")
     if ignore:

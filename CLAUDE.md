@@ -29,9 +29,16 @@ stopping. A lock older than 90 minutes is treated as left by a run that stopped.
    sheet_id: runs then search `companies.toml` as it is.
 0b. Read Status from the Roles tab (see `jobfinder/tracker_status.py`), every
    run, with the readSheets from step 0. `python -m jobfinder statuses range`
-   names two ranges, the newest rows only (roles found in the last 14 days):
-   `readCells` on `Roles` for each. Save both results, exactly as returned, as a JSON list to
+   names what to read: Status (column A) of the newest rows only (roles found
+   in the last 10 days), and Dedup Keys (V) too only while no row order is
+   saved: `readCells` on `Roles` for each. Save all results, exactly as returned, as a JSON list to
    `out/roles_status_cells.json`, then `python -m jobfinder statuses pull`.
+   If pull exits 2, it names the Dedup Key ranges it needs (rows whose Status
+   changed, rows due to be marked Ignored, three sample rows, or every key once
+   if the tab was sorted): `readCells` each, add the results to that JSON list,
+   keeping the reads already there, and run pull again. A result too large to
+   show is saved by Claude Code to a file it names: put `{"saved": "<that
+   path>"}` in the list in its place. Never rebuild a read from `data/` files.
    Roles marked Applying, Applied, Interviewing, Offer, Rejected or Passed join
    the application history. If pull wrote `out/status_writeback.json` (roles
    still New 72 hours after they were found), first `readCells` each cell in
@@ -103,8 +110,9 @@ stopping. A lock older than 90 minutes is treated as left by a run that stopped.
    - `read` the project (`ref = {"object":"project","id":"<sheet_id>"}`) to find
      the workbook node; every later call carries that node, the container and
      `engine = "workbook"` as the guide shows.
-   - `readSheets` for the revision. `readCells` on `Roles` column `V` (Dedup Key)
-     and drop any row of `out/sheet_rows.json` `roles` whose key is already there.
+   - `readSheets` for the revision. `record` left out every role the tracker
+     already holds, so insert all of `out/sheet_rows.json` `roles`; no Dedup Key
+     read here.
    - One `applyEdits`: if roles remain, `insertRows` on `Roles` beside row 2,
      side `above`, count N, then `writeCells` at `A2` with those rows exactly as
      given (inserting beside row 2 gives them the Status and Recommendation

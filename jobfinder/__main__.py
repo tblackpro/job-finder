@@ -15,7 +15,7 @@
   python -m jobfinder companies discover [--web]   look up feeds for new Sheet rows
   python -m jobfinder companies find NAME [LINK]   look up one company's job feed
   python -m jobfinder merge                        out/evals/batch_*.json -> out/evaluations.json
-  python -m jobfinder statuses range               which Roles rows to read (the last 14 days)
+  python -m jobfinder statuses range               which Roles rows to read (the last 10 days)
   python -m jobfinder statuses pull                read out/roles_status_cells.json (the Roles tab's Status)
   python -m jobfinder statuses written --before B --after A   the Ignored edits landed
   python -m jobfinder inbox                        read out/inbox.txt (the workbench's queue)
@@ -162,6 +162,8 @@ def cmd_record(args) -> int:
     append_run(run_row)
     postings = {c["dedup_key"]: c.get("description") or "" for c in run["candidates"]}
     write_sheet_rows(added, run_row, scores, postings)
+    from .tracker_status import note_inserted
+    note_inserted([r["Dedup Key"] for r in added])   # they go in at the top of the Roles tab
     if IS_MAIN:
         try:                               # the Companies tab is secondary; never fail a record over it
             plan_writeback(load_profile().toml_companies)
