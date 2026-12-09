@@ -294,7 +294,7 @@ class EvaluatePage(unittest.TestCase):
         score('', '', 'Brightledger is hiring a Director of Product for lending. '.repeat(8));
         await T.until(() => T.text('#status') === 'Done.', 'scoring');
         T.out.rec = T.text('#rec'); T.out.nums = T.text('#nums'); T.out.track = T.text('#trackText');
-        T.out.co = T.text('#coText'); T.out.recent = T.$$('#recentBody tr.pick').length;
+        T.out.co = T.text('#coText'); T.out.recent = T.$$('#recentBody tr.pick').length; T.out.recentCount = T.text('#recentCount'); T.out.recentRolls = !!T.$('#recentBody .roll');
         T.out.calls1 = __calls.sample.length;
         await T.until(() => T.text('#queueState').includes('Handed'), 'hand off');
         score('', '', 'Brightledger is hiring a Director of Product for lending. '.repeat(8));
@@ -304,6 +304,8 @@ class EvaluatePage(unittest.TestCase):
         T.out.tools = __calls.tools.filter(c => c.server !== 'Claude Docs');
         """
         out = run_page(self, pages.evaluate_page(st), js)
+        self.assertIn("newest first", out["recentCount"])
+        self.assertTrue(out["recentRolls"], "the list scrolls in its own box")
         self.assertEqual(out["dup"], "This role is already in your tracker, row 2: Applied, Apply, overall 8.6, cold 6.8.")
         self.assertEqual(out["calls0"], 0, "a duplicate costs no scoring call")
         self.assertEqual(out["rec"], "Apply with conditions")
@@ -377,6 +379,44 @@ class EvaluatePage(unittest.TestCase):
         self.assertEqual(box["roles"], [], "the role is never queued again")
         self.assertEqual(box["scores"], [{"key": key, "overall": 9.0, "cold": 7.1, "warm": 9.2,
                                           "recommendation": "apply_with_conditions"}])
+
+    def test_tailor_from_the_dashboard_needs_no_paste(self):
+        """Backlog 2: runs keep the posting text in Roles column W, so Tailor opens ready."""
+        key = "northwind pay|director of product money movement|remote"
+        st = pages.fake_state()
+        row = st["sheet"]["Roles"][2]
+        row[7], row[17] = "Leads payouts teams.", "https://example.com/jobs/nw"
+        row.append("'401(k) and payouts. " + POSTING)
+        js = r"""
+        await T.until(() => T.text('#trkState').startsWith('Tracker read'), 'tracker read');
+        location.hash = '#t-__TAG__';
+        await T.until(() => !T.$('#fromTracker').classList.contains('hidden'), 'from tracker');
+        await T.until(() => T.text('#rec') !== '', 'tracker score shown');
+        T.out.from = T.text('#fromText'); T.out.posting = T.$('#posting').value;
+        T.out.rec = T.text('#rec'); T.out.nums = T.text('#nums');
+        T.out.tailorDisabled = T.$('#tailorGo').disabled; T.out.calls = __calls.sample.length;
+        """.replace("__TAG__", pages.tag(key))
+        out = run_page(self, pages.evaluate_page(st), js)
+        self.assertIn("filled in below, so you can tailor right away", out["from"])
+        self.assertTrue(out["posting"].startswith("401(k) and payouts."), "the Sheet's leading ' is dropped")
+        self.assertEqual(out["rec"], "Apply")
+        self.assertIn("8.6", out["nums"])
+        self.assertFalse(out["tailorDisabled"], "tailoring is ready at once")
+        self.assertEqual(out["calls"], 0, "the tracker's score is used: nothing is scored again")
+
+    def test_tailor_uses_the_posting_saved_with_a_workbench_evaluation(self):
+        st = pages.fake_state(evals=[{"ev": pages.evaluation("Tallgrass Finance", "Group Product Manager"), "posting": POSTING,
+                                      "savedAt": "2026-12-07T15:00:00Z",
+                                      "meta": {"company": "Tallgrass Finance", "title": "Group Product Manager", "at": "2026-12-07"}}])
+        js = r"""
+        await T.until(() => T.text('#trkState').startsWith('Tracker read'), 'tracker read');
+        location.hash = '#t-__TAG__';
+        await T.until(() => !T.$('#fromTracker').classList.contains('hidden'), 'from tracker');
+        T.out.from = T.text('#fromText'); T.out.posting = T.$('#posting').value;
+        """.replace("__TAG__", pages.tag("tallgrass finance|group product manager|remote"))
+        out = run_page(self, pages.evaluate_page(st), js)
+        self.assertIn("filled in below", out["from"])
+        self.assertEqual(out["posting"], POSTING)
 
     def test_tailored_resume_and_cover_letter_word_files(self):
         tailor = {"summary": "Leads with payments.", "edits": [

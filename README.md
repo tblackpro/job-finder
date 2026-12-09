@@ -150,7 +150,7 @@ and runs that failed whenever the computer went to sleep.
   pause or resume its searches, or remove it. A pause or removal counts in the
   very next search, which also updates the tracker.
 - **Run a search now.** One click starts the same search the schedule runs,
-  about a minute later, and takes the queue with it. Only one search runs at a
+  about a minute later. Only one search runs at a
   time: a search that finds another running stops and says so.
 
 ### Reuse
@@ -292,8 +292,9 @@ of `companies.toml`. Without a Sheet, `data/roles.csv` is the tracker and
   read about once a day
 - [x] Workday refresh in batches (`workday_batch`, 0 for all), most overdue first
 - [x] Tailor a tracked role: each role on the dashboard has a Tailor link that
-  opens the workbench with the role filled in; paste the posting once, then
-  tailor from the tracker's score or score it again. It is never added twice
+  opens the workbench with the role, its posting text and the tracker's scores
+  filled in, ready to tailor with no paste and no new score (runs keep the
+  posting's text in the tracker for roles not scored Skip). It is never added twice
 - [x] A new score for a tracked role can go back to the tracker: the next run
   writes Overall, Cold and Warm Score and Recommendation, never Status or My Notes
 - [x] Profiles: each job seeker's documents, filters, history and tracker kept
@@ -307,8 +308,8 @@ of `companies.toml`. Without a Sheet, `data/roles.csv` is the tracker and
   and names the tracker to delete)
 - [x] The public export's check for personal details covers every profile, and
   refuses to run if a profile has not listed its own
-- [x] Run a search now from the workbench: a search starts about a minute later
-  and takes the queue with it
+- [x] Run a search now from the workbench: a search starts about a minute later;
+  the queue still goes with the next scheduled run
 - [x] One search at a time: each search takes a lock first, and a search that
   finds one running stops and says so; its companies catch up next run
 
@@ -326,16 +327,15 @@ Planned improvements, roughly in order. Runs still never apply to jobs or contac
      reach the next run, as they do for the main profile.
    - **A company list per profile.** Later. For now every profile searches the
      main Companies tab.
-2. **Tailor from the dashboard without pasting.** After Tailor on the dashboard,
-   the workbench opens with the whole role filled in, the posting text
-   included. "Use the tracker's score" tailors at once: no paste and no new
-   score. When the text is not at hand, the page gets it from the role's link
-   instead of asking for it.
-3. **Run times set by the job seeker.** Add, remove and change the times searches
+2. **Run times set by the job seeker.** Add, remove and change the times searches
    run, up to 10 a day.
-4. **LinkedIn and Indeed.** Possible future sources, tracked here. Both refuse
+3. **LinkedIn and Indeed.** Possible future sources, tracked here. Both refuse
    automated searches today, so they come in only through access the sites
    allow, such as an official partner program.
+
+4. **Label Run now searches.** A Run now search takes its time slot from the
+   clock, so its Run history row and its roles show a time such as 18:00. Show
+   "Run now" there instead.
 
 Optional, to make the Workday refresh faster or lighter if it still runs long:
 

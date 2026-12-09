@@ -144,7 +144,8 @@ class FirstRun(unittest.TestCase):
         rows = SB.read_json("out/sheet_rows.json")
         self.assertEqual(len(rows["roles"]), 5)
         for r in rows["roles"]:
-            self.assertEqual(len(r), 22)
+            self.assertEqual(len(r), 23, "A to V, then W the posting text")
+            self.assertTrue(r[22], "the posting text goes with the role, so the workbench can tailor it")
             self.assertEqual(r[0], "New")
             self.assertEqual(r[6], "Apply", "recommendation as the Sheet's label")
             self.assertTrue(r[15].startswith("'"), "Run Slot kept as text")

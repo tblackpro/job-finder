@@ -52,6 +52,8 @@ stopping. A lock older than 90 minutes is treated as left by a run that stopped.
    Never change or run that task: the page keeps it current. Skip this step
    when no task has that name. If it cannot
    be read, skip this step: the page keeps its queue and the next run gets it.
+   A Run now search skips this step: its task was made by the page, so every
+   Claude Code Remote call waits for the owner's approval.
 1. `python -m jobfinder fetch` (add `--lookback-hours N` only if asked).
    It can take 10 to 15 minutes. Run it in the background with a tool timeout
    of at least 60 minutes; a 10 minute timeout kills it before it writes output.
@@ -103,7 +105,11 @@ stopping. A lock older than 90 minutes is treated as left by a run that stopped.
    - One `applyEdits`: if roles remain, `insertRows` on `Roles` beside row 2,
      side `above`, count N, then `writeCells` at `A2` with those rows exactly as
      given (inserting beside row 2 gives them the Status and Recommendation
-     dropdowns). Then the same for `Run Log` with the one `run_log` row.
+     dropdowns). Each role row runs A to W: W is the posting's text (blank for
+     Skip roles), which the
+     workbench reads to tailor a tracked role without a paste (the archive
+     copies A to V, so the text leaves with the row). Then the same for
+     `Run Log` with the one `run_log` row.
      If a tab has no data rows yet (row 2 blank), `writeCells` at `A2` instead.
    - Never change existing rows: Status and My Notes are the user's. The
      exceptions are step 0b, which marks roles still New after 72 hours Ignored,

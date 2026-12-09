@@ -127,6 +127,8 @@ def _fetch_one(co: dict, terms: list[str], since_days: float, log=print):
         return co, got, None
     except (FetchError, KeyError, ValueError) as e:
         return co, [], f"{co['name']} ({co['ats']}): {e}"
+    except Exception as e:   # one company's odd data (Dec 8: a Greenhouse location of null) fails that company, not the search
+        return co, [], f"{co['name']} ({co['ats']}): {type(e).__name__}: {e}"
 
 
 def fetch(profile: Profile, lookback_hours: float | None = None, log=print) -> dict:

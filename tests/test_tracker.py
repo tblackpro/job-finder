@@ -150,6 +150,33 @@ class Archive(unittest.TestCase):
 
 
 class SheetRows(unittest.TestCase):
+    def test_posting_cell_cut_and_kept_as_text(self):
+        S = SB.jf.sheet
+        long = ("Para one about the role.\n\n\n\n" + "Responsibilities. " * 400)
+        cell = S.posting_cell(long, 2000)
+        self.assertLessEqual(len(cell), 2100)
+        self.assertTrue(cell.endswith("[cut to fit the tracker]"))
+        self.assertNotIn("\n\n\n", cell)
+        self.assertEqual(S.posting_cell("=SUM(A1) is not a formula here")[0], "'")
+        self.assertEqual(S.posting_cell("401(k) match")[0], "'")
+        self.assertIsNone(S.posting_cell("  "))
+
+    def test_posting_budget_per_run(self):
+        S = SB.jf.sheet
+        added = [{"Dedup Key": f"k{i}", "Company": "C", "Title": "T"} for i in range(100)]
+        S.write_sheet_rows(added, {}, [], {f"k{i}": "x" * 9000 for i in range(100)})
+        rows = SB.read_json("out/sheet_rows.json")["roles"]
+        total = sum(len(r[22]) for r in rows)
+        self.assertLess(total, S.POSTING_BUDGET + 100 * 40, "one Sheet update stays small")
+        self.assertTrue(all(len(r[22]) >= S.POSTING_MIN for r in rows))
+
+    def test_skip_roles_keep_no_posting_text(self):
+        S = SB.jf.sheet
+        added = [{"Dedup Key": "a", "Recommendation": "skip"}, {"Dedup Key": "b", "Recommendation": "referral_only"}]
+        S.write_sheet_rows(added, {}, [], {"a": "Text A", "b": "Text B"})
+        rows = SB.read_json("out/sheet_rows.json")["roles"]
+        self.assertEqual([r[22] for r in rows], [None, "Text B"])
+
     def test_role_row_order_and_types(self):
         S = SB.jf.sheet
         row = S.role_row({"Company": "Northwind Pay", "Title": "Director", "Overall Score": "8.6", "Cold Score": "6.8",

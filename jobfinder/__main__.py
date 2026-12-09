@@ -160,7 +160,8 @@ def cmd_record(args) -> int:
         "Workday Refresh": refresh_status(),
     }
     append_run(run_row)
-    write_sheet_rows(added, run_row, scores)
+    postings = {c["dedup_key"]: c.get("description") or "" for c in run["candidates"]}
+    write_sheet_rows(added, run_row, scores, postings)
     if IS_MAIN:
         try:                               # the Companies tab is secondary; never fail a record over it
             plan_writeback(load_profile().toml_companies)

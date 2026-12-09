@@ -61,6 +61,8 @@ ul{margin:0;padding-left:1.1em}li{margin:2px 0}
 #recent th{font-size:15px;color:var(--ink);font-weight:700}
 #recent td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 #recent tr.pick{cursor:pointer}#recent tr.pick:hover{background:var(--soft)}
+#recent .roll{max-height:min(60vh,520px);overflow:auto;border:1px solid var(--line)}
+#recent .roll thead th{position:sticky;top:0;z-index:1;background:var(--bg);box-shadow:inset 0 -1px 0 var(--line)}
 .hidden{display:none !important}
 #profile details>summary{cursor:pointer;font-weight:700;padding:10px 0;list-style-position:outside}
 #profileBox>summary{font-stretch:112%;font-size:20px}
@@ -220,13 +222,14 @@ button.small{min-height:36px;padding:0 12px;font-size:14px}
 
 <section id="runnow" class="band">
   <h2>Run a search now</h2>
-  <p class="note">Starts a search in the cloud about a minute from now, the same search the 7 AM, noon and 4 PM runs do, and it takes the queue above with it. New roles reach the tracker in about 20 to 40 minutes. Only one search runs at a time, so if another is running this one stops and says so.</p>
+  <p class="note">Starts a search in the cloud about a minute from now, the same search the 7 AM, noon and 4 PM runs do. The queue above still waits for the next scheduled run. New roles reach the tracker in about 20 to 40 minutes. Only one search runs at a time, so if another is running this one stops and says so.</p>
   <div class="bar"><button id="runNow" type="button">Run a search now</button></div>
   <div id="runBox" class="notice hidden" style="margin-top:14px" role="status" aria-live="polite"><p id="runState"></p></div>
 </section>
 
 <section id="recent" class="band">
   <h2>Recent evaluations</h2>
+  <p class="note" id="recentCount"></p>
   <div id="recentBody"><p class="empty">None yet.</p></div>
 </section>
 </main>
@@ -674,7 +677,6 @@ async function startRun() {
   const save = () => db ? db.doc('private/runnow').set(runNow).catch(() => {}) : Promise.resolve();
   try {
     if (db && !runNow.ready) { try { const t = await db.doc('private/runnow').get(); if (t.exists) runNow = t.data() || {}; } catch (e) { /* keep what we have */ } }
-    if (queue.roles.length || queue.companies.length || queue.changes.length || (queue.context || []).length || (queue.scores || []).length) await pushInbox();
     if (!runNow.trigger_id) {
       const sch = await schema('create_trigger'); const props = sch.properties || {};
       const base = {name: RUN_NAME, prompt: RUN_PROMPT, run_once_at: new Date(Date.now() + 3e10).toISOString()};
@@ -784,8 +786,9 @@ function summary() {
   ].filter(Boolean).join('\n');
 }
 function renderRecent() {
-  if (!recent.length) { $('recentBody').innerHTML = '<p class="empty">None yet.</p>'; return; }
-  $('recentBody').innerHTML = '<div class="scroll"><table class="stack"><thead><tr><th>Date</th><th>Role</th><th>Recommendation</th><th>Overall</th><th>Cold</th></tr></thead><tbody>' +
+  if (!recent.length) { $('recentCount').textContent = ''; $('recentBody').innerHTML = '<p class="empty">None yet.</p>'; return; }
+  $('recentCount').textContent = recent.length + (recent.length === RECENT_MAX ? ' most recent' : '') + (recent.length === 1 ? ' evaluation' : ' evaluations') + ', newest first. Click one to reopen it. The list scrolls in its own box.';
+  $('recentBody').innerHTML = '<div class="scroll roll"><table class="stack"><thead><tr><th>Date</th><th>Role</th><th>Recommendation</th><th>Overall</th><th>Cold</th></tr></thead><tbody>' +
     recent.map((r, i) => `<tr class="pick" data-i="${i}" tabindex="0"><td>${esc(r.meta.at)}</td><td>${esc([r.meta.title, r.meta.company].filter(Boolean).join(' at '))}</td><td>${esc(REC[r.ev.recommendation] || r.ev.recommendation)}</td><td class="n">${esc(r.ev.scores?.overall)}</td><td class="n">${esc(r.ev.scores?.cold)}</td></tr>`).join('') +
     '</tbody></table></div>';
 }
@@ -1070,18 +1073,30 @@ async function openTracked() {
   let hit = null;
   for (const [k, n] of sheet.keys) if (tagOf(k) === m[1]) { hit = {key: k, row: n}; break; }
   if (!hit) { $('useTracked').classList.add('hidden'); return say('That role is no longer in your tracker. It may have moved to the Roles Archive.'); }
-  const r = (await readCells('Roles', `A${hit.row}:V${hit.row}`))[hit.row] || [];
+  const r = (await readCells('Roles', `A${hit.row}:W${hit.row}`))[hit.row] || [];
   const num = v => (v && typeof v === 'object' ? v.number : v);
   tracked = {key: hit.key, row: hit.row, status: cellText(r[0]) || 'New', company: cellText(r[1]), title: cellText(r[2]),
     overall: num(r[3]), cold: num(r[4]), warm: num(r[5]), rec: cellText(r[6]), fit: cellText(r[7]), gap: cellText(r[8]),
-    location: cellText(r[11]), link: cellText(r[17])};
+    location: cellText(r[11]), link: cellText(r[17]), posting: cellText(r[22]).replace(/^'/, '')};
+  if (!tracked.posting) {   // a role scored here first keeps its posting with the saved evaluation
+    if (!recent.length && db) await loadRecent();
+    const low = x => String(x || '').toLowerCase();
+    const saved = recent.find(e => e.posting && (e.meta.trackKey === tracked.key || (low(e.meta.company) === low(tracked.company) && low(e.meta.title) === low(tracked.title))));
+    if (saved) tracked.posting = saved.posting;
+  }
   $('company').value = tracked.company; $('title').value = tracked.title;
   $('url').value = /^https:\/\//.test(tracked.link) ? tracked.link : '';
   const a = $('fromLink');
   if (/^https:\/\//.test(tracked.link)) { a.href = tracked.link; a.classList.remove('hidden'); } else a.classList.add('hidden');
   $('useTracked').classList.remove('hidden');
+  if (tracked.posting) {
+    $('posting').value = tracked.posting;
+    useTracked();
+    say(`From your tracker, row ${hit.row}. ${tracked.title} at ${tracked.company}, ${tracked.status}. The posting text and the tracker's scores are filled in below, so you can tailor right away. Evaluate scores it again if you want the full breakdown. It is not added to your tracker again.`);
+    return;
+  }
   say(`From your tracker, row ${hit.row}. ${tracked.title} at ${tracked.company}, ${tracked.status}, ${tracked.rec || 'not scored'}, overall ${tracked.overall ?? '–'}, cold ${tracked.cold ?? '–'}. ` +
-    'Paste the posting text below, then Evaluate for the full breakdown, or use the tracker\'s score to tailor right away. It is not added to your tracker again.');
+    'The tracker keeps posting text only for roles found since Dec 9 that were not scored Skip, so paste this one below (Open the posting has it). Then use the tracker\'s score to tailor right away, or Evaluate for the full breakdown. It is not added to your tracker again.');
   $('posting').focus();
 }
 function useTracked() {
@@ -1117,9 +1132,10 @@ async function loadDocs() {
   docsLoaded = true;
   renderDocs();
 }
+const RECENT_MAX = 100;
 async function loadRecent() {
   try {
-    const q = await db.collection('private/evals/items').orderBy('savedAt', 'desc').limit(25).get();
+    const q = await db.collection('private/evals/items').orderBy('savedAt', 'desc').limit(RECENT_MAX).get();
     recent = q.docs.map(d => d.data()).filter(d => d && d.ev && d.meta);
     renderRecent();
   } catch (err) { /* the recent list is a convenience */ }

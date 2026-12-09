@@ -49,6 +49,22 @@ class Readers(unittest.TestCase):
         self.assertEqual(p.posted_at, "2026-12-05T10:00:00-05:00")
         self.assertIn("content=true", calls[0])
 
+    def test_greenhouse_location_of_null(self):
+        """Dec 8: one posting had "location": {"name": null} and stopped a whole search."""
+        get, _ = feed({"boards-api.greenhouse.io/v1/boards/northwind/jobs": {"jobs": [
+            {"id": 12, "title": "Product Lead", "location": {"name": None}, "content": ""},
+            {"id": 13, "title": "Product Lead II", "location": None, "content": ""}]}})
+        with mock.patch.object(S, "get_json", get):
+            ps = S.fetch_greenhouse({"name": "Northwind Pay", "board": "northwind"}, ["product"])
+        self.assertEqual([p.location for p in ps], ["", ""])
+
+    def test_one_companys_odd_data_fails_that_company_only(self):
+        P = SB.jf.pipeline
+        with mock.patch.dict(P.FETCHERS, {"greenhouse": mock.Mock(side_effect=AttributeError("odd posting"))}):
+            co, got, err = P._fetch_one({"name": "Northwind Pay", "ats": "greenhouse"}, [], 7, log=lambda *a: None)
+        self.assertEqual(got, [])
+        self.assertEqual(err, "Northwind Pay (greenhouse): AttributeError: odd posting")
+
     def test_lever_salary_range_and_dates(self):
         get, _ = feed({"api.lever.co/v0/postings/fernhill": [{
             "id": "abc", "text": "Head of Digital Banking Product", "hostedUrl": "https://jobs.lever.co/fernhill/abc",

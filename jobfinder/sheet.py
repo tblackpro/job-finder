@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 
 from .config import OUT
 from .pipeline import LOCAL_TZ
@@ -20,6 +21,14 @@ SHEET_ROLE_COLUMNS = [
     "Location", "Work Setup", "Posted", "Date Found", "Run Slot", "Source",
     "Link", "Also Seen On", "Applicants", "My Notes", "Dedup Key",
 ]
+# Column W of Roles: the posting's text, so the workbench can tailor a tracked
+# role without a paste. Not in SHEET_ROLE_COLUMNS (roles.csv has no such column);
+# the archive copies A to V only, so the text leaves with an archived row.
+POSTING_HEADER = "Posting"
+POSTING_MAX = 4000          # characters per role
+POSTING_BUDGET = 150_000    # characters per run, so one Sheet update stays well under its size limit
+POSTING_MIN = 1500
+
 SHEET_RUN_COLUMNS = [
     "Run At", "Run Slot", "Result", "Mode", "Lookback Since", "Fetched",
     "Passed Filters", "New", "Evaluated", "Added", "Failed Sources", "Notes",
@@ -65,6 +74,20 @@ def role_row(r: dict) -> list:
     return row
 
 
+def posting_cell(text: str, cap: int = POSTING_MAX):
+    """The posting text for column W, cut at a paragraph near cap. Text the Sheet
+    would read as a formula or a number keeps a leading ' (the page drops it)."""
+    t = re.sub(r"\n{3,}", "\n\n", (text or "").replace("\r", "")).strip()
+    if not t:
+        return None
+    if len(t) > cap:
+        cut = t.rfind("\n", 0, cap)
+        t = t[:cut if cut > cap * 0.6 else cap].rstrip() + "\n[cut to fit the tracker]"
+    if t[0] in "=+-@'" or t[0].isdigit():
+        t = "'" + t
+    return t
+
+
 def run_row(r: dict) -> list:
     return [_cell(c, r.get(c)) for c in SHEET_RUN_COLUMNS]
 
@@ -75,12 +98,20 @@ def score_cells(u: dict) -> list:
             _cell("Warm Score", u.get("warm")), _cell("Recommendation", u["recommendation"])]
 
 
-def write_sheet_rows(added: list[dict], run: dict, scores: list[dict] | None = None) -> None:
+def write_sheet_rows(added: list[dict], run: dict, scores: list[dict] | None = None,
+                     postings: dict | None = None) -> None:
     """out/sheet_rows.json: what this run adds to the Sheet, newest first, and the
-    new scores for rows already there (written at D<row> of the row whose Dedup Key matches)."""
+    new scores for rows already there (written at D<row> of the row whose Dedup Key matches).
+    Each role row runs A to W: W is the posting text from postings (by Dedup Key), or
+    blank for a Skip role."""
+    skips = {r["Dedup Key"] for r in added if r.get("Recommendation") == "skip"}
     OUT.mkdir(parents=True, exist_ok=True)
+    # Skip roles get none: few are tailored, and every character passes through the run twice
+    postings = {k: v for k, v in (postings or {}).items() if k not in skips}
+    have = sum(1 for r in added if postings.get(r["Dedup Key"]))
+    cap = max(POSTING_MIN, min(POSTING_MAX, POSTING_BUDGET // max(1, have)))
     payload = {
-        "roles": [role_row(r) for r in added],
+        "roles": [role_row(r) + [posting_cell(postings.get(r["Dedup Key"], ""), cap)] for r in added],
         "dedup_keys": [r["Dedup Key"] for r in added],
         "run_log": run_row(run),
         "score_updates": [{"key": u["key"], "cells": score_cells(u)} for u in scores or []],

@@ -68,6 +68,7 @@
   th[aria-sort="descending"] .jd-sort::after { content: "\2193"; opacity: 1; }
   th[aria-sort="ascending"] .jd-sort, th[aria-sort="descending"] .jd-sort { color: var(--color-fg); }
   .jd-scroll-tall { max-height: 480px; overflow-y: auto; }
+  .jd-scroll-tall thead th { position: sticky; top: 0; z-index: 1; box-shadow: inset 0 -1px 0 var(--color-border-line); }
   .jd-input { font: inherit; font-size: var(--cds-font-size-body); padding: 3px 8px; border: 1px solid var(--color-border-line); border-radius: 6px; background: var(--color-panel); color: var(--color-fg); }
   .jd-star { color: var(--color-warn); margin-right: 4px; }
   .jd-read[data-kind="Yes"] { color: var(--color-ok); }
@@ -279,8 +280,8 @@
 
   <section class="jd-section" id="runs">
     <h2>Run history</h2>
-    <p class="jd-sub">Each scheduled search. Companies that fail or get skipped catch up on their next run.</p>
-    <div class="jd-scroll">
+    <p class="jd-sub">Every search, newest first: the scheduled ones and each Run now from the Job Search Workbench. Companies that fail or get skipped catch up on their next run. The list scrolls in its own box and shows the latest 100; the Run Log tab of the tracker keeps them all.</p>
+    <div class="jd-scroll jd-scroll-tall">
       <table class="jd-table" data-source="runs" data-row-key="Run At">
         <thead>
           <tr>
@@ -733,7 +734,7 @@
     if (d.status === 'loading') { msg('Loading run history.'); return; }
     if (d.status !== 'ok') { msg('The Run Log tab could not be read.'); return; }
     if (!d.data.length) { msg('No runs recorded yet.'); return; }
-    for (const r of d.data.slice(0, 15)) {
+    for (const r of d.data.slice(0, 100)) {
       const tr = tbody.insertRow();
       tr.dataset.key = encodeURIComponent(jdText(r['Run At']));
       tr.insertCell().textContent = jdWhen(r['Run At']);

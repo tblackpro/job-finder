@@ -28,7 +28,7 @@ def fetch_greenhouse(co: dict, terms: list[str]) -> list[Posting]:
     for j in data.get("jobs", []):
         desc = html_to_text(j.get("content"))
         lo, hi, txt = parse_salary_range(desc)
-        loc = (j.get("location") or {}).get("name", "")
+        loc = (j.get("location") or {}).get("name") or ""
         out.append(Posting(
             source="greenhouse", company=co["name"], title=j.get("title", ""),
             location=loc, url=j.get("absolute_url", ""), ext_id=str(j.get("id", "")),
@@ -84,7 +84,7 @@ def fetch_ashby(co: dict, terms: list[str]) -> list[Posting]:
                 break
         if lo is None:
             lo, hi, txt = parse_salary_range(desc)
-        locs = [j.get("location", "")] + [
+        locs = [j.get("location") or ""] + [
             (s.get("location") or "") for s in j.get("secondaryLocations", []) or []]
         # Ashby sets isRemote on hybrid roles too; workplaceType (Remote, Hybrid,
         # OnSite) is the reliable field, so it wins whenever it is present.
@@ -460,7 +460,7 @@ def fetch_rippling(co: dict, terms: list[str]) -> list[Posting]:
     data = get_json(f"{_RIPPLING}/{co['board']}/jobs")
     out = []
     for j in data or []:
-        loc = (j.get("workLocation") or {}).get("label", "")
+        loc = (j.get("workLocation") or {}).get("label") or ""
         out.append(Posting(
             source="rippling", company=co["name"], title=j.get("name", ""),
             location=loc, url=j.get("url", ""), ext_id=j.get("uuid", ""),
