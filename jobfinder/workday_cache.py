@@ -173,7 +173,7 @@ def refresh(profile: Profile, log=print) -> dict:
         t0 = _clock()
         note = ""
         try:
-            posts = fetch_workday(co, s["terms"], since_days=days)
+            posts = fetch_workday(co, s.get("workday_terms") or s["terms"], since_days=days)
             if not last:
                 # A first search, like the other systems': when the full window brings
                 # more than new_company_max_matches title matches (or new_company_max_jobs

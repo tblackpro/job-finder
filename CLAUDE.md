@@ -10,8 +10,10 @@ out main, `python -m jobfinder lock take --by "<slot, or Run now>"`. On TAKEN,
 commit `data/search_lock.json` (`Search lock: <slot>`) and push at once; if the
 push is refused, fetch main, check it out again and take again. On HELD, search
 nothing: say a search is already running and stop. `python -m jobfinder lock
-release` before the run's last commit; if the run fails, release and push before
-stopping. A lock older than 90 minutes is treated as left by a run that stopped.
+release` before the run's last commit (with other profiles in the search, the
+last profile's); if the run fails, release and push before stopping. One lock
+covers the whole search. A lock older than 90 minutes is treated as left by a
+run that stopped.
 0. Read the Sheet's Companies tab, which decides who is searched (see
    `jobfinder/companies.py`), only if the Sheet changed. With the Claude Docs
    connector (guide `topic.sheets` first; node, container and engine as in
@@ -60,9 +62,12 @@ stopping. A lock older than 90 minutes is treated as left by a run that stopped.
    when no task has that name. If it cannot
    be read, skip this step: the page keeps its queue and the next run gets it.
    A search task the workbench made (its search times, or Run now) carries the
-   queue at the end of its own prompt: write that `<<<JOBFINDER_INBOX` block to
-   `out/inbox.txt` and run `inbox`, with no Claude Code Remote call, since in
-   such a task every one waits for the owner's approval.
+   queues at the end of its own prompt: write everything from
+   `<<<JOBFINDER_PROFILES` (or the first `<<<JOBFINDER_INBOX` in older prompts)
+   to the end, exactly as it is, to `out/inbox.txt`, run `python -m jobfinder
+   profiles scheduled`, then `inbox`, with no Claude Code Remote call, since in
+   such a task every one waits for the owner's approval. `inbox` reads the main
+   block only; `--profile NAME inbox` reads that profile's block.
 1. `python -m jobfinder fetch` (add `--lookback-hours N` only if asked; a Run now
    search adds `--slot "Run now"`, so Run Slot reads `Run now 18:12`).
    It can take 10 to 15 minutes. Run it in the background with a tool timeout
@@ -160,6 +165,9 @@ stopping. A lock older than 90 minutes is treated as left by a run that stopped.
    remain the record and the next run's rows still sync. Skip this step when
    `[tracker]` has no sheet_id.
 
+If `evaluator.mode = "api"`, run `python -m jobfinder run` instead; it does all of the above
+without you scoring. It needs ANTHROPIC_API_KEY.
+
 ## Adding a profile
 Another job seeker, kept apart from the main profile (see `jobfinder/config.py`
 and `jobfinder/profiles.py`).
@@ -175,11 +183,45 @@ and `jobfinder/profiles.py`).
 5. First scan: `python -m jobfinder --profile <name> fetch` (the last 7 days),
    then `context`, `batch 0`, scoring, `merge` and `record`, each with
    `--profile <name>` first, and sync their Sheet as step 7 does, skipping every
-   Companies tab step.
+   Workday step, and every Companies tab step unless it has its own company list.
 6. `profiles disable`, `enable` and `remove --yes` (with the user's yes) manage it later.
+   `profiles registry` prints the workbench's profile list for its db `private/profiles`.
 
-If `evaluator.mode = "api"`, run `python -m jobfinder run` instead; it does all of the above
-without you scoring. It needs ANTHROPIC_API_KEY.
+## Other profiles in a search
+A search task's prompt ends with a `<<<JOBFINDER_PROFILES` block: `main` (true
+or false) and the profiles to search. No block means the main profile only.
+`python -m jobfinder profiles scheduled` prints what to search and skips, with
+a reason, any profile that is missing, a one time scan, disabled or without a
+tracker `sheet_id`, and takes at most 5 besides the main one, in the order
+given. Search strictly one after another: the main profile first (its fetch
+writes `out/feeds.json`), then each profile's whole sequence, fetch through
+Sheet sync, before the next starts; never two fetches at once. Main true: the
+main profile's steps 0 to 7; main false: skip them. Then each listed profile in order: steps 0 to 7 with `--profile NAME`
+right after `jobfinder`, against its own Sheet (`[tracker]` in its
+`settings.toml`), its Companies tab steps only with its own company list, no
+Workday or lock commands. Its fetch reuses the postings the main fetch read in
+the last few hours (`out/feeds.json`) where they cover its terms; its lookback
+windows, filters, scoring and caps stay its own. Workday is off for a new
+profile (`[search] workday = false` in its settings.toml, written by `profiles
+add`): set its `workday_terms` in filters.toml `[search]`, then `workday = true`.
+With `workday_source = "cache"` it reads the cache of the main profile's title
+matches, so only roles matching both profiles' titles are found. Commit messages name the profile (`Run
+<date> <slot>, profile NAME: added N roles`), and the report has one section
+per profile. `lock release` once, before the run's last commit.
+
+## A profile's company list
+`company_list` in a profile's `settings.toml` is `"main"` (the main Companies
+tab, read only) or `"own"`: a Companies tab in its own tracker Sheet that works
+exactly like the main one, with its records in `data/profiles/NAME/` and the
+main profile's lookups read too. `python -m jobfinder profiles companies NAME
+own` starts it as a copy of the main list and prints the Sheet steps;
+`profiles companies NAME main` goes back.
+
+## Sharing a profile's tracker
+Share the profile's tracker Sheet from its Share dialog, with people outside
+the organization only where the dialog offers that; otherwise download it as
+.xlsx or CSV. Their Status and My Notes edits reach the next run through step
+0b for that profile, kept in `data/profiles/NAME/` apart from the main profile's.
 
 ## Evaluating a pasted posting
 Use the same rubric and profile (`python -m jobfinder context`), and reply in the chat
@@ -194,7 +236,8 @@ format the rubric describes.
   through the inbox queue to the next run.
 - The Sheet's Companies tab decides which companies are searched; companies.toml
   keeps their technical settings. When adding companies, add them to
-  companies.toml; the next run appends their rows to the tab.
+  companies.toml; the next run appends their rows to the tab (and to the tab of
+  each profile with its own company list).
 - Runs never tailor resumes, apply to jobs, or contact anyone. The Evaluate a
   Posting page tailors a resume or writes a cover letter only when the user
   clicks for one role: resume edits come back as Word tracked changes to a copy

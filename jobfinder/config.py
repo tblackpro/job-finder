@@ -7,9 +7,16 @@ data/profiles/NAME/ and out/profiles/NAME/ for its roles, run log, statuses,
 lookback windows, inbox and context updates. One process serves one profile:
 every module builds its paths from DATA and OUT when it is imported.
 
-Shared with every profile, and written only by the main profile's runs:
-the Companies tab snapshot and company records (MAIN_DATA) and the Workday
-cache. Other profiles search the main profile's companies, read only.
+Company list (Backlog 1i): a profile's settings.toml company_list is "main"
+(the default) or "own". With "main" it searches the main Companies tab, read
+only: the snapshot and company records in MAIN_DATA are written by the main
+profile's runs alone. With "own" its Companies tab lives in its own tracker
+Sheet and works exactly like the main one, with its snapshot, failure counts and
+lookups in its own DATA and OUT (COMPANY_DATA, COMPANY_OUT); the main profile's
+lookup records are read as well, so a company main already looked up needs no
+new lookup. companies.toml (the technical settings) is always the main
+profile's. The Workday cache is the main profile's alone: it holds only the
+main profile's title matches.
 A profile's own settings.toml (in its profile folder) overrides settings
 section by section; [tracker] is never inherited, so no profile writes
 another's Sheet or reads another's inbox.
@@ -103,6 +110,38 @@ def load_settings(name: str | None = None) -> dict:
     return settings
 
 
+def company_list(name: str | None = None) -> str:
+    """"own" when the profile keeps its own Companies tab, else "main". The main
+    profile's own list is the main list."""
+    name = name or PROFILE_NAME
+    if name == MAIN_PROFILE:
+        return "main"
+    return "own" if str(load_settings(name).get("company_list", "main")).strip().lower() == "own" else "main"
+
+
+def workday_enabled(name: str | None = None) -> bool:
+    """Whether the profile's fetch reads Workday companies: [search] workday in
+    its settings.toml. On for the main profile unless config/settings.toml turns
+    it off; off for any other profile until its own settings.toml turns it on
+    (never inherited from the main settings)."""
+    name = name or PROFILE_NAME
+    if name == MAIN_PROFILE:
+        return bool((_settings_file().get("search") or {}).get("workday", True))
+    own = ROOT / "profiles" / name / "settings.toml"
+    if not own.exists():
+        return False
+    with open(own, "rb") as f:
+        return bool((tomllib.load(f).get("search") or {}).get("workday", False))
+
+
+# Whose Companies tab this process searches, and where its records live
+OWN_COMPANIES = company_list() == "own"
+COMPANY_DATA = DATA if OWN_COMPANIES else MAIN_DATA
+COMPANY_OUT = OUT if OWN_COMPANIES else MAIN_OUT
+# This process may write company records and its Companies tab (the main profile, or a profile with its own list)
+COMPANY_WRITER = IS_MAIN or OWN_COMPANIES
+
+
 def list_profiles() -> list[dict]:
     """Every profile folder (not _template): name, main, enabled, one_time and
     where its files live. The main profile is always enabled and never one time."""
@@ -116,6 +155,8 @@ def list_profiles() -> list[dict]:
         out.append({"name": name, "main": main,
                     "enabled": True if main else bool(s.get("enabled", True)),
                     "one_time": False if main else bool(s.get("one_time", False)),
+                    "company_list": company_list(name),
+                    "workday": workday_enabled(name),
                     "data": rel(MAIN_DATA if main else MAIN_DATA / "profiles" / name),
                     "out": rel(MAIN_OUT if main else MAIN_OUT / "profiles" / name)})
     return out
@@ -131,7 +172,8 @@ def load_profile(name: str | None = None) -> Profile:
     with open(path / "filters.toml", "rb") as f:
         filters = tomllib.load(f)
     companies = []
-    # Every profile searches the main profile's companies (the main Companies tab)
+    # companies.toml is the main profile's for every profile (technical settings);
+    # the Companies tab it is merged with is the main one or the profile's own
     cpath = ROOT / "profiles" / MAIN_PROFILE / "companies.toml"
     if cpath.exists():
         with open(cpath, "rb") as f:

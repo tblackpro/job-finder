@@ -1,6 +1,13 @@
 """Fetch postings from every enabled company, filter, and dedup.
 
 Writes out/candidates.json: the postings that still need an evaluation.
+
+One shared feed read (Backlog 1e). When other profiles are searched too, the
+main profile's fetch saves the postings it read per company to out/feeds.json
+(with the terms it searched for sources searched by term). A profile's fetch in
+the same run reuses a company's postings when that read is fresh (FEED_HOURS)
+and covers the profile's terms and window; otherwise it reads that company
+itself. Lookback windows, filters, scoring and caps stay each profile's own.
 """
 from __future__ import annotations
 
@@ -10,7 +17,9 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from . import filters as F
-from .config import DATA, OUT, Profile, load_settings
+from .config import (DATA, IS_MAIN, MAIN_OUT, MAIN_PROFILE, OUT, ROOT, Profile, list_profiles, load_settings,
+                     workday_enabled)
+from .models import Posting
 from .sources import DETAIL, FETCHERS, FetchError, fetch_linkedin
 from .store import known_keys, read_source_state
 from .workday_cache import cached_postings, read_cache as read_workday_cache
@@ -118,6 +127,107 @@ def finish_catchup(due: list[str], searched: list[str]) -> str:
             + (f", {len(left)} left for the next run" if left else ", done"))
 
 
+# ---- the shared feed read (Backlog 1e) ----------------------------------------
+
+FEEDS = MAIN_OUT / "feeds.json"
+FEED_HOURS = 4                  # a profile reuses a company's feed read this recently
+TERM_SOURCES = {"smartrecruiters", "icims", "radancy", "avature", "workday"}
+
+
+def feed_terms(co: dict, terms: list[str]) -> list[str] | None:
+    """The terms a company's read searched for: None when the source returns
+    every posting whatever the terms, [] when the company has its own curated
+    search (companies.toml terms, or Workday facets), which any profile shares."""
+    if co.get("ats") not in TERM_SOURCES:
+        return None
+    if "terms" in co or (co.get("ats") == "workday" and co.get("facets")):
+        return []
+    return sorted({t.strip().lower() for t in terms})
+
+
+def others_searched() -> bool:
+    """Whether this run searches other profiles after the main one: out/search_profiles.json
+    (from `profiles scheduled`) when there is one, else any enabled, scheduled profile."""
+    picked = MAIN_OUT / "search_profiles.json"
+    if picked.exists():
+        try:
+            return bool(json.loads(picked.read_text(encoding="utf-8")).get("profiles"))
+        except ValueError:
+            pass
+    return any(not p["main"] and p["enabled"] and not p["one_time"] for p in list_profiles())
+
+
+def save_feeds(results: list, terms: list[str], days: dict[str, float], now: dt.datetime,
+               wd_terms: list[str] | None = None) -> int:
+    """The main fetch's reads, before any detail call changes them."""
+    feeds = {}
+    for co, postings, err in results:
+        if err or co.get("_cached"):
+            continue
+        t = wd_terms if co.get("ats") == "workday" and wd_terms is not None else terms
+        feeds[co["name"]] = {"ats": co.get("ats"), "read_at": now.isoformat(timespec="seconds"),
+                             "terms": feed_terms(co, t), "days": days.get(co["name"]),
+                             "postings": [p.to_dict() for p in postings]}
+    MAIN_OUT.mkdir(parents=True, exist_ok=True)
+    FEEDS.write_text(json.dumps({"saved_at": now.isoformat(timespec="seconds"), "companies": feeds}),
+                     encoding="utf-8")
+    return len(feeds)
+
+
+def read_feeds(now: dt.datetime) -> dict:
+    """The main fetch's fresh reads, by company (empty when none or stale)."""
+    if IS_MAIN or not FEEDS.exists():
+        return {}
+    try:
+        data = json.loads(FEEDS.read_text(encoding="utf-8"))
+    except ValueError:
+        return {}
+    out = {}
+    for name, f in (data.get("companies") or {}).items():
+        try:
+            age = (now - _aware(dt.datetime.fromisoformat(f["read_at"]))).total_seconds() / 3600
+        except (KeyError, TypeError, ValueError):
+            continue
+        if 0 <= age <= FEED_HOURS:
+            out[name] = f
+    return out
+
+
+def feed_covers(f: dict | None, co: dict, terms: list[str], days: float) -> bool:
+    """A saved read serves this profile: same source, every term it would search,
+    and (Workday, searched by posting age) a window at least as long."""
+    if not f or f.get("ats") != co.get("ats"):
+        return False
+    saved, want = f.get("terms"), feed_terms(co, terms)
+    if want is not None and saved is None:
+        return False
+    if want and not set(want) <= set(saved or []):
+        return False
+    if want is not None and want == [] and saved != []:
+        return False
+    if co.get("ats") == "workday":
+        return f.get("days") is not None and f["days"] + 0.01 >= days
+    return True
+
+
+def workday_terms(f: dict) -> list[str]:
+    """Terms for Workday searches: [search] workday_terms in filters.toml, else terms."""
+    return list(f["search"].get("workday_terms") or f["search"]["terms"])
+
+
+def same_workday_matches(f: dict) -> bool:
+    """The Workday cache holds the main profile's title matches only: a profile
+    can use it when its title rules and terms are the main profile's."""
+    import tomllib
+    try:
+        with open(ROOT / "profiles" / MAIN_PROFILE / "filters.toml", "rb") as fh:
+            main = tomllib.load(fh)
+    except OSError:
+        return False
+    return (f.get("title") == main.get("title")
+            and f["search"].get("terms") == main.get("search", {}).get("terms"))
+
+
 def _fetch_one(co: dict, terms: list[str], since_days: float, log=print):
     t0 = time.monotonic()
     try:
@@ -174,10 +284,36 @@ def fetch(profile: Profile, lookback_hours: float | None = None, log=print, slot
     slow = [c for c in companies if c["ats"] == "workday"]
     # Longest since a successful search goes first (never searched first of all)
     slow.sort(key=lambda c: state.get(c["name"], ""))
+    ok_at: dict[str, str] = {}                     # when a cached or shared company was really read
+    results = []
+    workday_cached = f["search"].get("workday_source", "live") == "cache"
+    wd_terms = workday_terms(f)
+    if slow and not workday_enabled():
+        # Off for a new profile until its settings.toml [search] workday = true
+        log(f"  Workday companies skipped for {profile.name}: Workday is off for this profile "
+            f"(settings.toml [search] workday): {', '.join(c['name'] for c in slow)}")
+        slow = []
+    shared = read_feeds(now)                       # another profile: the main fetch's reads this run
+    if shared:
+        reuse = [c for c in fast + ([] if workday_cached else slow)
+                 if feed_covers(shared.get(c["name"]), c, wd_terms if c["ats"] == "workday" else terms,
+                                days_back(c["name"]))]
+        for c in reuse:
+            fd = shared[c["name"]]
+            ok_at[c["name"]] = fd["read_at"]
+            results.append((c, [Posting(**d) for d in fd["postings"]], None))
+        names = {c["name"] for c in reuse}
+        fast = [c for c in fast if c["name"] not in names]
+        slow = [c for c in slow if c["name"] not in names]
+        log(f"  Shared feed read: {len(reuse)} companies reused from the main profile's fetch, "
+            f"{len(fast) + len(slow)} read for {profile.name}")
     with ThreadPoolExecutor(max_workers=8) as ex:
-        results = list(ex.map(lambda c: _fetch_one(c, terms, days_back(c["name"]), log), fast))
-    ok_at: dict[str, str] = {}                     # when a cached company was really read
-    if f["search"].get("workday_source", "live") == "cache":
+        results += list(ex.map(lambda c: _fetch_one(c, terms, days_back(c["name"]), log), fast))
+    if workday_cached and not IS_MAIN and slow and not same_workday_matches(f):
+        # The home PC caches the main profile's title matches only (workday_cache.py)
+        log(f"  Workday cache for {profile.name}: it holds only the main profile's title matches, and "
+            f"{profile.name}'s titles or terms differ, so only roles matching both are found")
+    if workday_cached:
         # Workday is read from the user's PC (see workday_cache.py); use its file
         cache = read_workday_cache()
         stale = []
@@ -189,7 +325,7 @@ def fetch(profile: Profile, lookback_hours: float | None = None, log=print, slot
             posts, fetched_at = hit
             ok_at[c["name"]] = fetched_at
             log(f"  {c['name']} (workday cache from {fetched_at}): {len(posts)} title matches")
-            results.append((c, posts, None))
+            results.append((dict(c, _cached=True), posts, None))
         if stale:
             log(f"  Workday cache not refreshed since the last run for: {', '.join(stale)}")
     else:
@@ -204,9 +340,13 @@ def fetch(profile: Profile, lookback_hours: float | None = None, log=print, slot
             if time.monotonic() - started > budget:
                 results.append((c, [], f"{c['name']} (workday): skipped, time budget used"))
                 continue
-            results.append(_fetch_one(c, terms, days_back(c["name"]), log))
+            results.append(_fetch_one(c, wd_terms, days_back(c["name"]), log))
         if waiting:
             log(f"  Workday companies waiting for a later run: {', '.join(waiting)}")
+
+    if IS_MAIN and others_searched():
+        n = save_feeds(results, terms, {c: days_back(c) for c in sinces}, now, wd_terms)
+        log(f"  Saved {n} companies' postings to out/feeds.json for the other profiles in this search")
 
     for co, postings, err in results:
         if err:
@@ -285,7 +425,6 @@ def fetch(profile: Profile, lookback_hours: float | None = None, log=print, slot
     # cache, the cloud never reads Workday itself: Workday throttles cloud
     # networks, and the home PC already tried; the role is scored without it.
     seen = known_keys()
-    workday_cached = f["search"].get("workday_source", "live") == "cache"
     li_blocked = False
     for p in list(survivors):
         if p.source not in DETAIL or (p.source == "workday" and (p.description or workday_cached)):

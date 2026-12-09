@@ -98,13 +98,16 @@ button.small{min-height:36px;padding:0 12px;font-size:14px}
 @media(max-width:700px){.row3{grid-template-columns:minmax(0,1fr)}.verdict{grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:no-preference){#result:not(.hidden){animation:in .25s ease-out}@keyframes in{from{opacity:0;transform:translateY(6px)}}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+label.check{display:flex;flex-direction:row;gap:8px;align-items:center;margin:6px 0;font-weight:400}label.check input{width:auto;margin:0}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
 <header class="band">
   <h1>Job Search Workbench</h1>
-  <p class="sub">Score a job posting, tailor your resume and cover letter for it, and manage the companies your searches cover. A pasted posting gets the same scores and recommendation the scheduled runs give. Each evaluation is one fresh request with the rubric, your profile and this posting, so the cost stays the same however many you run. <a href="YOUR_DASHBOARD_URL">Back to the dashboard</a></p>
+  <p class="sub">Score a job posting, tailor your resume and cover letter for it, and manage the companies your searches cover. A pasted posting gets the same scores and recommendation the scheduled runs give. Each evaluation is one fresh request with the rubric, your profile and this posting, so the cost stays the same however many you run. <a id="dashLink" href="YOUR_DASHBOARD_URL">Back to the dashboard</a></p>
+  <div id="profPick" class="bar hidden" style="margin-top:14px"><label><span>Profile</span><select id="profSel" aria-label="Profile"></select></label></div>
+  <p id="profNote" class="note hidden"></p>
 </header>
 
 <main>
@@ -224,6 +227,10 @@ button.small{min-height:36px;padding:0 12px;font-size:14px}
   <h2>Search times</h2>
   <p class="note">Searches run at these times every day, <span id="tzName"></span>, on the hour, up to 10 a day. Each search adds to your Claude usage. A change counts from the next hour on.</p>
   <div id="timesBody"></div>
+  <div id="profOn" class="hidden" style="margin:14px 0">
+    <p class="note">Profiles searched at these times, up to 5 besides the main one. The main profile always is, and the others follow one after another, each writing its own tracker. Each one adds its own scoring to your Claude usage and time to every search. Search times are the same for every profile.</p>
+    <div id="profOnBody"></div>
+  </div>
   <div class="bar"><button id="timeAdd" type="button" class="ghost small">Add a time</button> <button id="timesSave" type="button">Save search times</button></div>
   <div id="timesBox" class="notice hidden" style="margin-top:14px" role="status" aria-live="polite"><p id="timesState"></p></div>
 </section>
@@ -409,9 +416,19 @@ const FILTERS = ['location','salary','seniority','travel','hours','function'];
 const REQUIRED = ['scores','filters','maps','gaps','culture','recommendation','salary_ask','conditions','flags','fit_summary','gap_note'];
 // The tracker Sheet (read only from a page) and the cloud task that holds the queue for the next run
 const DOCS = 'Claude Docs', REMOTE = 'Claude Code Remote';
-const SHEET = 'YOUR_SHEET_ID', NODE = 'YOUR_WORKBOOK_NODE';
-const INBOX_NAME = 'Job finder inbox';   // the run finds this page's inbox task by this name
+let SHEET = 'YOUR_SHEET_ID', NODE = 'YOUR_WORKBOOK_NODE';
+const MAIN_SHEET = SHEET, MAIN_NODE = NODE;   // the main tracker, which also holds the main Companies tab
+let INBOX_NAME = 'Job finder inbox';   // the run finds this page's inbox task by this name
 let inboxId = '';
+// Profiles (Dec 9, 2026). Claude lists them in db private/profiles: {list: [{name, label, main, sheet_id, node,
+// sheet_url, dashboard_url, inbox_name, company_list ("main" or "own"), one_time}]}. The main profile keeps the
+// original paths; another profile's documents, evaluations, queue, base resume and inbox task are its own
+// (private/queue_NAME, private/docs_NAME/items and so on). Search times and Run now are shared.
+let PROFILES = [], PROF = null;   // PROF null: the main profile
+const pickedName = () => { const m = /(?:^#|&)p-([a-z0-9_-]+)/.exec(location.hash || ''); if (m) return m[1]; try { return localStorage.getItem('jf-profile') || ''; } catch (e) { return ''; } };
+const P = (path, prof = PROF) => { if (!prof) return path; const s = path.split('/'); s[1] = s[1] + '_' + prof.name; return s.join('/'); };
+const ownCompanies = () => !PROF || PROF.company_list === 'own';
+const profLabel = pr => (pr && (pr.label || pr.name)) || 'the main profile';
 const ENV = 'YOUR_ENVIRONMENT_ID';                        // the task this page made (a page may change only tasks it made)
 const INBOX_HEAD = 'This task is storage, not a job. Do nothing and end. The Job Search Workbench writes its queue below; the scheduled job search run reads it.';
 let db = null, sample = null, mcp = null, current = null, busy = false, recent = [], docs = [];
@@ -548,7 +565,8 @@ async function fileText(file) {
 
 // ---- Tracker reads (Claude Docs). A page may read a Sheet but never change it.
 async function readCells(name, range) {
-  const r = await mcp.callTool(DOCS, 'read', {ref: {object: 'node', id: NODE}, container: {kind: 'project', id: SHEET}, engine: 'workbook', payload: {kind: 'readCells', sheet: name, range}});
+  const main = name === 'Companies' && !ownCompanies();
+  const r = await mcp.callTool(DOCS, 'read', {ref: {object: 'node', id: main ? MAIN_NODE : NODE}, container: {kind: 'project', id: main ? MAIN_SHEET : SHEET}, engine: 'workbook', payload: {kind: 'readCells', sheet: name, range}});
   return cellRows(r) || {};
 }
 function cellRows(r) {
@@ -613,19 +631,38 @@ async function rowSummary(n) {
 // ---- The queue: kept in this page's private store, mirrored to the inbox task for the next run
 async function saveQueue() {
   queue.updatedAt = new Date().toISOString();
-  if (db) { try { await db.doc('private/queue').set(queue); } catch (e) { /* the inbox copy still goes out */ } }
+  if (db) { try { await db.doc(P('private/queue')).set(queue); } catch (e) { /* the inbox copy still goes out */ } }
   renderQueue();
   await pushInbox();
 }
-function queueBlock() {   // the queue as the run reads it (jobfinder/inbox.py), in the inbox task and in each search task's prompt
+function queueBlock(q = queue, prof = PROF) {   // the queue as the run reads it (jobfinder/inbox.py), in the inbox task and in each search task's prompt
+  const queue = q;
   const data = {version: 1, roles: queue.roles, companies: queue.companies.map(c => (c.link ? {name: c.name, link: c.link} : {name: c.name})), changes: queue.changes.map(c => ({name: c.name, action: c.action})), context: queue.context || [], scores: (queue.scores || []).map(x => ({key: x.key, overall: x.overall, cold: x.cold, warm: x.warm, recommendation: x.recommendation}))};
-  return '<<<JOBFINDER_INBOX\n' + JSON.stringify(data) + '\nJOBFINDER_INBOX>>>';
+  return '<<<JOBFINDER_INBOX' + (prof ? ' profile=' + prof.name : '') + '\n' + JSON.stringify(data) + '\nJOBFINDER_INBOX>>>';
 }
+// Which profiles a search covers: {"main": true or false, "profiles": [names]}. Without this block a run searches the main profile only.
+const profilesBlock = o => '<<<JOBFINDER_PROFILES\n' + JSON.stringify(o) + '\nJOBFINDER_PROFILES>>>';
+function normQueue(d) {
+  d = d || {};
+  return {roles: Array.isArray(d.roles) ? d.roles.slice() : [], companies: Array.isArray(d.companies) ? d.companies.map(coItem).filter(c => c.name) : [], changes: Array.isArray(d.changes) ? d.changes.filter(c => c && c.name && ACTION_NOTE[c.action]) : [], context: Array.isArray(d.context) ? d.context.filter(c => c && c.at) : [], scores: Array.isArray(d.scores) ? d.scores.filter(x => x && x.key) : [], updatedAt: d.updatedAt || '', pushedAt: d.pushedAt || ''};
+}
+async function queueOf(prof) {   // a profile's saved queue (the one on screen for the profile shown)
+  if ((prof || null) === PROF) return queue;
+  if (!db) return normQueue();
+  try { const t = await db.doc(P('private/queue', prof)).get(); return normQueue(t.exists ? t.data() : null); } catch (e) { return normQueue(); }
+}
+const schedOn = () => PROFILES.filter(pr => !pr.main && !pr.one_time && (sched.profiles || []).includes(pr.name)).slice(0, MAX_PROFILES);
+async function schedText() {   // the scheduled search: the main profile, then each profile turned on under Search times, each with its own queue
+  const parts = [SCHED_PROMPT, profilesBlock({main: true, profiles: schedOn().map(pr => pr.name)}), queueBlock(await queueOf(null), null)];
+  for (const pr of schedOn()) parts.push(queueBlock(await queueOf(pr), pr));
+  return parts.join('\n\n');
+}
+const runNowText = () => [RUN_PROMPT, profilesBlock({main: !PROF, profiles: PROF ? [PROF.name] : []}), queueBlock()].join('\n\n');
 async function pushPrompts() {   // search tasks carry the queue in their own prompt, so a run needs no Claude Code Remote call (each would wait for approval)
   if (!mcp) return;
   const us = await remoteSchema('update_trigger');
-  if (sched.trigger_id && sched.ready) await mcp.callTool(REMOTE, 'update_trigger', remoteFill(us, {trigger_id: sched.trigger_id, prompt: SCHED_PROMPT + '\n\n' + queueBlock()}));
-  if (runNow.trigger_id && runNow.ready) await mcp.callTool(REMOTE, 'update_trigger', remoteFill(us, {trigger_id: runNow.trigger_id, prompt: RUN_PROMPT + '\n\n' + queueBlock()}));
+  if (sched.trigger_id && sched.ready) await mcp.callTool(REMOTE, 'update_trigger', remoteFill(us, {trigger_id: sched.trigger_id, prompt: await schedText()}));
+  if (runNow.trigger_id && runNow.ready) await mcp.callTool(REMOTE, 'update_trigger', remoteFill(us, {trigger_id: runNow.trigger_id, prompt: runNowText()}));
 }
 async function pushInbox() {
   const qs = $('queueState');
@@ -650,7 +687,7 @@ async function pushInbox() {
       const txt = JSON.stringify(r || {}); const m = txt.match(/trig_[A-Za-z0-9]+/);
       if (!m) throw {code: 'no_id', message: txt.slice(0, 1500)};
       inboxId = m[0];
-      if (db) await db.doc('private/inbox').set({trigger_id: inboxId, name: INBOX_NAME, at: new Date().toISOString()});
+      if (db) await db.doc(P('private/inbox')).set({trigger_id: inboxId, name: INBOX_NAME, at: new Date().toISOString()});
       const us = await schema('update_trigger');
       await mcp.callTool(REMOTE, 'update_trigger', fill(us, {trigger_id: inboxId, enabled: false}));   // storage only: never runs
     } else {
@@ -660,7 +697,7 @@ async function pushInbox() {
     step = 'prompts';
     await pushPrompts();
     queue.pushedAt = new Date().toISOString();
-    if (db) db.doc('private/queue').set(queue).catch(() => {});
+    if (db) db.doc(P('private/queue')).set(queue).catch(() => {});
     qs.textContent = 'Handed to the next scheduled run.'; qs.className = 'note';
     if (db) db.doc('private/diag').set({ok: queue.pushedAt, step, props: Object.keys(props)}).catch(() => {});
     return true;
@@ -672,18 +709,18 @@ async function pushInbox() {
   }
 }
 const RUN_NAME = 'Job finder run now';
-const RUN_PROMPT = 'This is a Run now search, started from the Job Search Workbench. Put the main branch on the latest commits with `git fetch origin main && git checkout -B main origin/main`, then read config/search_run.md and follow it exactly, with the slot "Run now". The workbench queue is the block at the end of this prompt (step 2c).';
+const RUN_PROMPT = 'This is a Run now search, started from the Job Search Workbench. Put the main branch on the latest commits with `git fetch origin main && git checkout -B main origin/main`, then read config/search_run.md and follow it exactly, with the slot "Run now". The workbench queue is the block at the end of this prompt (step 2c); the JOBFINDER_PROFILES block says which profiles this search covers.';
 const TZ = 'UTC', TZ_LABEL = 'UTC';   // set your own, e.g. 'America/New_York', 'Eastern time'   // the time zone search times are set in
 const SCHED_NAME = 'Job finder searches';
-const SCHED_PROMPT = 'You are a scheduled job search run for the repository you are in, at a time set on the Job Search Workbench. Your slot is the date and hour you started in ' + TZ_LABEL + ', such as 2026-12-08 16:00. First put the main branch on the latest commits with `git fetch origin main && git checkout -B main origin/main` (do not pull, merge or reset some other way), then read config/search_run.md and follow it exactly, with that slot. It takes the search lock first, so a search already running makes this run stop and say so. The workbench queue is the block at the end of this prompt (step 2c).';
-const MAX_TIMES = 10;
+const SCHED_PROMPT = 'You are a scheduled job search run for the repository you are in, at a time set on the Job Search Workbench. Your slot is the date and hour you started in ' + TZ_LABEL + ', such as 2026-12-08 16:00. First put the main branch on the latest commits with `git fetch origin main && git checkout -B main origin/main` (do not pull, merge or reset some other way), then read config/search_run.md and follow it exactly, with that slot. It takes the search lock first, so a search already running makes this run stop and say so. The workbench queues are the blocks at the end of this prompt (step 2c); the JOBFINDER_PROFILES block says which profiles this search covers.';
+const MAX_TIMES = 10, MAX_PROFILES = 5;   // other profiles a scheduled search takes, one after another (cost)
 const remoteSchema = async t => { try { return ((await mcp.describeTool(REMOTE, t)).inputSchema || {}); } catch (e) { return {}; } };
 const remoteFill = (sch, base) => { const p = sch.properties || {}; return 'body' in p ? Object.assign({}, base.trigger_id ? {trigger_id: base.trigger_id} : {}, {body: base}) : base; };
 const hourName = h => (h === 0 ? 'midnight' : h === 12 ? 'noon' : (h % 12) + (h < 12 ? ' AM' : ' PM'));
 const cronOf = hours => 'CRON_TZ=' + TZ + ' 0 ' + hours.join(',') + ' * * *';
 const listHours = hs => hs.length < 3 ? hs.map(hourName).join(' and ') : hs.slice(0, -1).map(hourName).join(', ') + ' and ' + hourName(hs[hs.length - 1]);
 let sched = {hours: [7, 12, 16]};   // db private/schedule: hours, trigger_id, ready (Claude sets ready once it adds the repository and connectors)
-let draftHours = sched.hours.slice();
+let draftHours = sched.hours.slice(), draftProfiles = [];
 function showTimes(msg, cls) { $('timesState').textContent = msg; $('timesBox').className = 'notice' + (cls === 'err' ? ' warn' : '') + (msg ? '' : ' hidden'); }
 function renderTimes() {
   $('tzName').textContent = TZ_LABEL;
@@ -699,43 +736,57 @@ function renderTimes() {
     row.append(sel, ' ', rm); body.appendChild(row);
   });
   if (!draftHours.length) { const p = document.createElement('p'); p.className = 'empty'; p.textContent = 'No scheduled searches. Run a search now still works.'; body.appendChild(p); }
+  const others = PROFILES.filter(pr => !pr.main && !pr.one_time);
+  $('profOn').classList.toggle('hidden', !others.length);
+  const pb = $('profOnBody'); pb.textContent = '';
+  for (const pr of others) {
+    const lab = document.createElement('label'); lab.className = 'check';
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = draftProfiles.includes(pr.name);
+    cb.addEventListener('change', () => {
+      if (cb.checked && draftProfiles.length >= MAX_PROFILES) { cb.checked = false; showTimes('Up to ' + MAX_PROFILES + ' profiles besides the main one. Turn one off first.', 'err'); return; }
+      draftProfiles = draftProfiles.filter(n => n !== pr.name).concat(cb.checked ? [pr.name] : []);
+    });
+    lab.append(cb, ' ' + profLabel(pr)); pb.appendChild(lab);
+  }
   $('timeAdd').disabled = draftHours.length >= MAX_TIMES;
   $('timesSave').disabled = !mcp || busyTimes;
   if (!mcp) showTimes('This view cannot change search times. Open the page in Claude with the Claude Code Remote connector.', 'err');
   else if (sched.trigger_id && !sched.ready) showTimes('Almost ready. The search task is made, and Claude adds the repository and connectors to it once from the home PC. Ask Claude to finish setting up search times. Until then the 7 AM, noon and 4 PM searches go on as before.', 'err');
   else if (!sched.trigger_id) showTimes('Searches now run at 7 AM, noon and 4 PM. Save once to move them here, where you can change them.');
-  else showTimes(sched.hours.length ? 'Searches run at ' + listHours(sched.hours) + ', ' + TZ_LABEL + '.' : 'No scheduled searches.');
+  else showTimes(sched.hours.length ? 'Searches run at ' + listHours(sched.hours) + ', ' + TZ_LABEL + (schedOn().length ? ', for the main profile and ' + schedOn().map(profLabel).join(', ') : '') + '.' : 'No scheduled searches.');
 }
 async function loadTimes() {
   try { const t = await db.doc('private/schedule').get(); if (t.exists) { const d = t.data() || {}; sched = Object.assign({}, d, {hours: Array.isArray(d.hours) ? d.hours.filter(h => Number.isInteger(h) && h >= 0 && h < 24) : [7, 12, 16]}); } } catch (e) { /* defaults */ }
-  draftHours = sched.hours.slice(); renderTimes();
+  draftHours = sched.hours.slice(); draftProfiles = (sched.profiles || []).slice(); renderTimes();
 }
 let busyTimes = false;
 async function saveTimes() {
   if (!mcp || busyTimes) return;
   const hours = [...new Set(draftHours)].sort((a, b) => a - b);
+  const profs = draftProfiles.filter(n => PROFILES.some(pr => pr.name === n && !pr.main && !pr.one_time)).slice(0, MAX_PROFILES);
   if (hours.length > MAX_TIMES) { showTimes('Up to ' + MAX_TIMES + ' times a day.', 'err'); return; }
   busyTimes = true; renderTimes(); showTimes('Saving…');
   const save = () => db ? db.doc('private/schedule').set(sched) : Promise.resolve();
   try {
     if (db) { try { const t = await db.doc('private/schedule').get(); if (t.exists) sched = Object.assign({}, t.data(), {hours: sched.hours}); } catch (e) { /* keep what we have */ } }
+    sched.profiles = profs;
     const us = await remoteSchema('update_trigger');
     if (!sched.trigger_id) {   // the page's own search task, off until Claude gives it the repository and connectors
       const sch = await remoteSchema('create_trigger'); const props = sch.properties || {};
-      const base = {name: SCHED_NAME, prompt: SCHED_PROMPT + '\n\n' + queueBlock(), run_once_at: new Date(Date.now() + 3e10).toISOString()};
+      const base = {name: SCHED_NAME, prompt: await schedText(), run_once_at: new Date(Date.now() + 3e10).toISOString()};
       if ('create_new_session_on_fire' in props) base.create_new_session_on_fire = true;
       if ('environment_id' in props) base.environment_id = ENV;
       const r = await mcp.callTool(REMOTE, 'create_trigger', remoteFill(sch, base));
       const m = JSON.stringify(r || {}).match(/trig_[A-Za-z0-9]+/);
       if (!m) throw {code: 'no_id', message: JSON.stringify(r || {}).slice(0, 1500)};
       await mcp.callTool(REMOTE, 'update_trigger', remoteFill(us, {trigger_id: m[0], enabled: false}));
-      sched = {trigger_id: m[0], ready: false, hours, madeAt: new Date().toISOString()};
+      sched = {trigger_id: m[0], ready: false, hours, profiles: profs, madeAt: new Date().toISOString()};
     } else if (sched.ready) {
-      await mcp.callTool(REMOTE, 'update_trigger', remoteFill(us, hours.length ? {trigger_id: sched.trigger_id, cron_expression: cronOf(hours), enabled: true, prompt: SCHED_PROMPT + '\n\n' + queueBlock()} : {trigger_id: sched.trigger_id, enabled: false}));
+      await mcp.callTool(REMOTE, 'update_trigger', remoteFill(us, hours.length ? {trigger_id: sched.trigger_id, cron_expression: cronOf(hours), enabled: true, prompt: await schedText()} : {trigger_id: sched.trigger_id, enabled: false}));
       sched.hours = hours; sched.savedAt = new Date().toISOString();
     } else sched.hours = hours;   // kept for Claude's setup, which applies them
     await save();
-    draftHours = sched.hours.slice();
+    draftHours = sched.hours.slice(); draftProfiles = (sched.profiles || []).slice();
   } catch (e) {
     showTimes('Search times could not be saved' + (e && e.code === 'server_not_connected' ? '. Add the Claude Code Remote connector.' : '. Try again in a minute.'), 'err');
     if (db) db.doc('private/diag').set({step: 'times', error: String((e && e.code) || ''), message: String((e && e.message) || '').slice(0, 2000), at: new Date().toISOString()}).catch(() => {});
@@ -748,6 +799,7 @@ $('timesSave').addEventListener('click', saveTimes);
 let runNow = {};
 function showRun(msg, cls) { $('runState').textContent = msg; $('runBox').className = 'notice' + (cls === 'err' ? ' warn' : '') + (msg ? '' : ' hidden'); }
 function renderRun() {
+  $('runNow').textContent = PROF ? 'Run a search now for ' + profLabel(PROF) : 'Run a search now';
   const at = runNow.requestedAt ? new Date(runNow.requestedAt) : null;
   if (!mcp) { $('runNow').disabled = true; showRun('This view cannot start a search. Open the page in Claude with the Claude Code Remote connector.', 'err'); return; }
   if (runNow.trigger_id && !runNow.ready) { showRun('Almost ready. The Run now task is made, and Claude adds the repository and connectors to it once from the home PC. Ask Claude to finish setting up Run now.', 'err'); return; }
@@ -782,7 +834,7 @@ async function startRun() {
     }
     if (!runNow.ready) { renderRun(); return; }
     const when = new Date(Date.now() + 75e3).toISOString();   // only the time and switch: the repository and connectors Claude added stay as they are
-    await mcp.callTool(REMOTE, 'update_trigger', fill(await schema('update_trigger'), {trigger_id: runNow.trigger_id, run_once_at: when, enabled: true, prompt: RUN_PROMPT + '\n\n' + queueBlock()}));
+    await mcp.callTool(REMOTE, 'update_trigger', fill(await schema('update_trigger'), {trigger_id: runNow.trigger_id, run_once_at: when, enabled: true, prompt: runNowText()}));
     runNow.requestedAt = new Date().toISOString(); renderRun(); await save();
   } catch (e) {
     showRun('The search could not be started' + (e && e.code === 'server_not_connected' ? '. Add the Claude Code Remote connector.' : '. Try again in a minute; the next scheduled search runs either way.'), 'err');
@@ -975,7 +1027,7 @@ const sampleWords = (err, fallback) => err && err.code === 'not_granted' ? 'This
 async function keepRecent(ev, meta, posting) {
   recent.unshift({ev, meta, posting: posting.slice(0, 60000)}); recent = recent.slice(0, 25); renderRecent();
   if (db) {
-    try { await db.collection('private/evals/items').add({ev, meta, savedAt: new Date().toISOString(), posting: posting.slice(0, 60000)}); }
+    try { await db.collection(P('private/evals/items')).add({ev, meta, savedAt: new Date().toISOString(), posting: posting.slice(0, 60000)}); }
     catch (err) { state('Done, but it could not be saved to recent evaluations.', true); }
   }
 }
@@ -1082,11 +1134,11 @@ async function updateContext() {
     if (out.changes.length) {
       const now = new Date().toISOString();
       if (brief) {
-        await db.collection('private/docs/items').doc(brief.id).update({text: out.text, updatedAt: now});
+        await db.collection(P('private/docs/items')).doc(brief.id).update({text: out.text, updatedAt: now});
         ctxUndo = {id: brief.id, text: before, at: now}; brief.text = out.text; brief.updatedAt = now;
       } else {
         const data = {name: 'Context from the workbench', kind: 'background', text: out.text, updatedAt: now};
-        const ref = await db.collection('private/docs/items').add(data);
+        const ref = await db.collection(P('private/docs/items')).add(data);
         docs.push(Object.assign({id: ref.id}, data)); ctxUndo = {id: ref.id, created: true, at: now};
       }
       // The scheduled runs get the same facts through the queue (data/context_updates.md)
@@ -1141,8 +1193,8 @@ async function undoContext() {
   if (!ctxUndo || !db) return;
   const u = ctxUndo, d = docs.find(x => x.id === u.id);
   try {
-    if (u.created) { await db.collection('private/docs/items').doc(u.id).delete(); docs = docs.filter(x => x.id !== u.id); }
-    else { await db.collection('private/docs/items').doc(u.id).update({text: u.text, updatedAt: new Date().toISOString()}); if (d) d.text = u.text; }
+    if (u.created) { await db.collection(P('private/docs/items')).doc(u.id).delete(); docs = docs.filter(x => x.id !== u.id); }
+    else { await db.collection(P('private/docs/items')).doc(u.id).update({text: u.text, updatedAt: new Date().toISOString()}); if (d) d.text = u.text; }
     const c = (queue.context || []).find(x => x.at === u.at);
     if (c) { c.withdrawn = true; await saveQueue(); }   // the runs drop it too
     ctxUndo = null; $('ctxUndo').classList.add('hidden');
@@ -1156,7 +1208,7 @@ async function undoContext() {
 let tracked = null;
 const cellText = v => (v == null ? '' : typeof v === 'object' ? String(v.date ?? v.value ?? v.markdown ?? v.number ?? '') : String(v));
 async function openTracked() {
-  const m = /^#t-([a-z0-9]+)$/.exec(location.hash || '');
+  const m = /(?:^#|&)t-([a-z0-9]+)$/.exec(location.hash || '');
   if (!m) return;
   if (!sheet) await loadSheet();
   const box = $('fromTracker'), say = t => { $('fromText').textContent = t; box.classList.remove('hidden'); };
@@ -1215,7 +1267,7 @@ async function queueScore() {
 async function loadDocs() {
   const timer = setTimeout(() => { if (!docs.length) $('docState').textContent = 'Still waiting for your saved documents…'; }, 10000);
   try {
-    const q = await db.collection('private/docs/items').get();
+    const q = await db.collection(P('private/docs/items')).get();
     clearTimeout(timer);
     docs = q.docs.map(d => Object.assign({id: d.id}, d.data())).filter(d => d.text);
     $('docState').textContent = '';
@@ -1226,17 +1278,17 @@ async function loadDocs() {
 const RECENT_MAX = 100;
 async function loadRecent() {
   try {
-    const q = await db.collection('private/evals/items').orderBy('savedAt', 'desc').limit(RECENT_MAX).get();
+    const q = await db.collection(P('private/evals/items')).orderBy('savedAt', 'desc').limit(RECENT_MAX).get();
     recent = q.docs.map(d => d.data()).filter(d => d && d.ev && d.meta);
     renderRecent();
   } catch (err) { /* the recent list is a convenience */ }
 }
 async function loadQueue() {
   try {
-    const snap = await db.doc('private/queue').get();
-    if (snap.exists) { const d = snap.data(); queue = {roles: Array.isArray(d.roles) ? d.roles.slice() : [], companies: Array.isArray(d.companies) ? d.companies.map(coItem).filter(c => c.name) : [], changes: Array.isArray(d.changes) ? d.changes.filter(c => c && c.name && ACTION_NOTE[c.action]) : [], context: Array.isArray(d.context) ? d.context.filter(c => c && c.at) : [], scores: Array.isArray(d.scores) ? d.scores.filter(x => x && x.key) : [], updatedAt: d.updatedAt || '', pushedAt: d.pushedAt || ''}; }
+    const snap = await db.doc(P('private/queue')).get();
+    if (snap.exists) queue = normQueue(snap.data());
   } catch (err) { /* empty queue */ }
-  try { const t = await db.doc('private/inbox').get(); if (t.exists && /^trig_/.test(t.data().trigger_id || '')) inboxId = t.data().trigger_id; } catch (err) { /* make one on the next hand off */ }
+  try { const t = await db.doc(P('private/inbox')).get(); if (t.exists && /^trig_/.test(t.data().trigger_id || '')) inboxId = t.data().trigger_id; } catch (err) { /* make one on the next hand off */ }
   renderQueue();
   if ((queue.roles.length || queue.companies.length || queue.changes.length) && !(queue.pushedAt && queue.pushedAt >= (queue.updatedAt || ''))) pushInbox();   // an earlier hand off failed
 }
@@ -1252,7 +1304,7 @@ $('docFiles').addEventListener('change', async ev => {
       const text = await fileText(file);
       if (text.length > 200000) throw new Error('That file is too long; keep each document under about 200,000 characters.');
       const data = {name: file.name, kind, text, updatedAt: new Date().toISOString()};
-      const ref = await db.collection('private/docs/items').add(data);
+      const ref = await db.collection(P('private/docs/items')).add(data);
       docs.push(Object.assign({id: ref.id}, data));
       if (kind === 'resume' && /\.docx$/i.test(file.name)) { try { await saveBase(file); } catch (err) { /* the text is saved; the tailor section asks again */ } }
       $('docState').textContent = 'Added ' + file.name + ' as ' + KIND[kind].label.toLowerCase() + '.';
@@ -1263,7 +1315,7 @@ $('docFiles').addEventListener('change', async ev => {
 $('docList').addEventListener('change', async e => {
   const sel = e.target.closest('select[data-i]'); if (!sel) return;
   const d = docs[+sel.dataset.i]; d.kind = sel.value;
-  try { await db.collection('private/docs/items').doc(d.id).update({kind: d.kind}); } catch (err) { $('docState').textContent = 'The type change was not saved.'; $('docState').className = 'err'; }
+  try { await db.collection(P('private/docs/items')).doc(d.id).update({kind: d.kind}); } catch (err) { $('docState').textContent = 'The type change was not saved.'; $('docState').className = 'err'; }
   renderDocs();
 });
 $('docList').addEventListener('click', async e => {
@@ -1271,7 +1323,7 @@ $('docList').addEventListener('click', async e => {
   if (v) { const id = docs[+v.dataset.view].id; viewing.has(id) ? viewing.delete(id) : viewing.add(id); renderDocs(); const nb = $('docList').querySelector(`button[data-view="${v.dataset.view}"]`); if (nb) nb.focus(); return; }
   const b = e.target.closest('button[data-rm]'); if (!b) return;
   const d = docs[+b.dataset.rm];
-  try { await db.collection('private/docs/items').doc(d.id).delete(); docs.splice(+b.dataset.rm, 1); $('docState').textContent = 'Removed ' + d.name + '.'; $('docState').className = 'note'; }
+  try { await db.collection(P('private/docs/items')).doc(d.id).delete(); docs.splice(+b.dataset.rm, 1); $('docState').textContent = 'Removed ' + d.name + '.'; $('docState').className = 'note'; }
   catch (err) { $('docState').textContent = 'Could not remove it.'; $('docState').className = 'err'; }
   renderDocs();
 });
@@ -1481,7 +1533,7 @@ function viewText(xml, accept) {
 const toB64 = buf => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
 const fromB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 async function loadBase() {
-  try { const s = await db.doc('private/baseResume').get(); if (s.exists && s.data().b64) base = s.data(); } catch (err) { /* asked for when tailoring */ }
+  try { const s = await db.doc(P('private/baseResume')).get(); if (s.exists && s.data().b64) base = s.data(); } catch (err) { /* asked for when tailoring */ }
   renderTailor();
 }
 async function saveBase(file) {
@@ -1489,7 +1541,7 @@ async function saveBase(file) {
   const buf = await file.arrayBuffer();
   if (buf.byteLength > 700000) throw new Error('That Word file is over 700 KB, usually from pictures. Save a copy without them and add that.');
   const data = {name: file.name, b64: toB64(buf), updatedAt: new Date().toISOString()};
-  await db.doc('private/baseResume').set(data);
+  await db.doc(P('private/baseResume')).set(data);
   base = data; renderTailor();
 }
 function renderTailor() {
@@ -1824,6 +1876,29 @@ $('baseFile').addEventListener('change', async e => {
   catch (err) { $('tailorState').textContent = (err && err.message) || 'The base resume was not saved.'; $('tailorState').className = 'err'; }
 });
 
+async function loadProfiles() {
+  try { const t = await db.doc('private/profiles').get(); if (t.exists && Array.isArray((t.data() || {}).list)) PROFILES = t.data().list.filter(pr => pr && /^[a-z0-9][a-z0-9_-]{0,39}$/.test(pr.name || '')); } catch (e) { /* main only */ }
+  const want = pickedName();
+  PROF = PROFILES.find(pr => !pr.main && pr.name === want && pr.sheet_id && pr.node) || null;
+  if (PROF) { SHEET = PROF.sheet_id; NODE = PROF.node; INBOX_NAME = PROF.inbox_name || 'Job finder inbox (' + PROF.name + ')'; if (PROF.dashboard_url) $('dashLink').href = PROF.dashboard_url; }
+  if (PROFILES.some(pr => !pr.main)) {
+    const sel = $('profSel'); sel.textContent = '';
+    const main = PROFILES.find(pr => pr.main);
+    const opts = [{value: '', label: main ? profLabel(main) : 'Main profile'}].concat(PROFILES.filter(pr => !pr.main && pr.sheet_id && pr.node).map(pr => ({value: pr.name, label: profLabel(pr) + (pr.one_time ? ' (one time scan)' : '')})));
+    for (const o of opts) { const op = document.createElement('option'); op.value = o.value; op.textContent = o.label; op.selected = o.value === (PROF ? PROF.name : ''); sel.appendChild(op); }
+    sel.addEventListener('change', () => {
+      try { localStorage.setItem('jf-profile', sel.value); } catch (e) { /* the hash still says */ }
+      location.hash = sel.value ? 'p-' + sel.value : '';
+      location.reload();
+    });
+    $('profPick').classList.remove('hidden');
+  }
+  if (PROF && !ownCompanies()) {
+    $('add').classList.add('hidden'); $('manage').classList.add('hidden');
+    $('profNote').textContent = profLabel(PROF) + ' searches the main company list, so companies are added and managed on the main profile. Ask Claude to give ' + profLabel(PROF) + ' its own list.';
+    $('profNote').classList.remove('hidden');
+  }
+}
 renderGuide();
 renderDocs();
 (async () => {
@@ -1832,10 +1907,11 @@ renderDocs();
   try { db = await claude.use('db'); } catch (err) { db = null; }
   try { mcp = await claude.use('mcp'); } catch (err) { mcp = null; }
   try { downloads = await claude.use('downloads'); } catch (err) { downloads = null; }
+  if (db) await loadProfiles();
   if (db) { loadDocs(); loadRecent(); loadBase(); await loadRun(); await loadTimes(); await loadQueue(); }
   else { renderRun(); renderTimes(); $('docState').textContent = 'Sign in to load your saved documents.'; $('docState').className = 'err'; $('profileBox').open = true; }
   ready();
-  if (/^#t-/.test(location.hash || '')) openTracked(); else loadSheet();
+  if (/(?:^#|&)t-/.test(location.hash || '')) openTracked(); else loadSheet();
 })();
 }
 </script>

@@ -148,6 +148,33 @@ class Dashboard(unittest.TestCase):
         self.assertLessEqual(set(self.out["tailor"]), want)
 
 
+class DashboardProfiles(unittest.TestCase):
+    def test_profile_copy_has_a_menu_and_profile_links(self):
+        if not pages.browser():
+            self.skipTest("no browser")
+        page = pages.dashboard().replace("const JD_PROFILE = '';", "const JD_PROFILE = '';").replace(
+            "const JD_PROFILES = [];", "const JD_PROFILES = [];")
+        js = r"""
+        await T.until(() => T.$('a.jd-tailor'), 'roles');
+        T.out.menu = !T.$('#jdProfile').hidden; T.out.links = T.$$('#jdProfile a').map(a => [a.textContent, a.href]);
+        T.out.sel = T.$('#jdProfile .jd-profile-current').textContent;
+        T.out.wb = T.$('#jdWorkbench').href; T.out.tailor = T.$('a.jd-tailor').href;
+        """
+        out = run_page(self, page, js)
+        self.assertTrue(out["menu"])
+        self.assertEqual(out["links"], [["Riley ↗", "https://example.com/main"]])
+        self.assertEqual(out["sel"], "Avery")
+        self.assertTrue(out["wb"].endswith("#p-avery"))
+        self.assertRegex(out["tailor"], r"#p-avery&t-[a-z0-9]+$")
+
+    def test_main_alone_has_no_menu(self):
+        if not pages.browser():
+            self.skipTest("no browser")
+        out = run_page(self, pages.dashboard(), "await T.until(() => T.$('a.jd-tailor'), 'roles'); T.out.menu = !T.$('#jdProfile').hidden; T.out.tailor = T.$('a.jd-tailor').href;")
+        self.assertFalse(out["menu"])
+        self.assertRegex(out["tailor"], r"#t-[a-z0-9]+$")
+
+
 class DashboardPaging(unittest.TestCase):
     def test_pages_of_25(self):
         data = pages.dash_data()
@@ -280,6 +307,60 @@ class EvaluatePage(unittest.TestCase):
         self.assertTrue(30 < ahead < 180, ahead)
         self.assertIn("20 to 40 minutes", out["asked"])
         self.assertTrue(out["boxShown"], "the confirmation is a visible notice")
+
+    def test_profiles_switch_queue_and_search_times(self):
+        reg = {"list": [{"name": "riley", "label": "Riley", "main": True},
+                        {"name": "avery", "label": "Avery", "sheet_id": "sheet-avery", "node": "node-avery",
+                         "dashboard_url": "https://example.com/avery", "company_list": "main"},
+                        {"name": "sam", "label": "Sam", "sheet_id": "sheet-sam", "node": "node-sam", "one_time": True}]
+                       + [{"name": f"p{i}", "label": f"P{i}", "sheet_id": f"s{i}", "node": f"n{i}"} for i in range(5)]}
+        st = pages.fake_state(pick="avery", schedule={"hours": [7, 12], "trigger_id": "trig_S", "ready": True},
+                              runnow={"trigger_id": "trig_R", "ready": True},
+                              extra={"private/profiles": reg, "private/queue": None,
+                                     "private/queue_avery": {"roles": [], "companies": [], "changes": [], "scores": [
+                                         {"key": "a|b|remote", "overall": 7, "cold": 6, "warm": 8, "recommendation": "apply"}]}})
+        st["sheet"]["sheet-avery:Roles"] = {2: ["New", "Acme", "Support Lead"] + [None] * 18 + ["acme|support lead|remote"]}
+        js = r"""
+        await T.until(() => T.text('#trkState').startsWith('Tracker read'), 'tracker read');
+        T.out.trk = T.text('#trkState'); T.out.pick = !T.$('#profPick').classList.contains('hidden');
+        T.out.opts = T.$$('#profSel option').map(o => o.textContent); T.out.sel = T.$('#profSel').value;
+        T.out.addHidden = T.$('#add').classList.contains('hidden'); T.out.note = T.text('#profNote');
+        T.out.dash = T.$('#dashLink').href; T.out.run = T.text('#runNow');
+        T.out.boxes = T.$$('#profOnBody label').map(l => l.textContent.trim());
+        await T.wait(800);   // the queue check after the tracker read hands the queues off first
+        T.$('#profOnBody input').click();
+        for (const cb of T.$$('#profOnBody input').slice(1)) cb.click();   // a sixth is refused
+        T.out.capMsg = T.text('#timesState'); T.out.ticked = T.$$('#profOnBody input').filter(c => c.checked).length;
+        T.click('#timesSave');
+        await T.until(() => /Avery/.test(T.text('#timesState')), 'times saved');
+        T.click('#runNow');
+        await T.until(() => __calls.tools.some(c => c.tool === 'update_trigger' && c.args.trigger_id === 'trig_R'), 'run now');
+        T.out.tools = __calls.tools.filter(c => c.server !== 'Claude Docs');
+        T.out.reads = __calls.tools.filter(c => c.server === 'Claude Docs').map(c => c.args.container.id + ':' + c.args.payload.sheet);
+        """
+        out = run_page(self, pages.evaluate_page(st), js)
+        self.assertTrue(out["pick"])
+        self.assertEqual(out["opts"][:3], ["Riley", "Avery", "Sam (one time scan)"])
+        self.assertEqual(out["sel"], "avery")
+        self.assertIn("1 roles", out["trk"].replace("1 role,", "1 roles,"))
+        self.assertTrue(out["addHidden"], "a profile on the main list manages companies on the main profile")
+        self.assertIn("main company list", out["note"])
+        self.assertEqual(out["dash"], "https://example.com/avery")
+        self.assertEqual(out["run"], "Run a search now for Avery")
+        self.assertEqual(out["boxes"], ["Avery", "P0", "P1", "P2", "P3", "P4"], "one time scans are never scheduled")
+        self.assertEqual(out["ticked"], 5, "up to 5 profiles besides the main one")
+        self.assertIn("Up to 5 profiles", out["capMsg"])
+        self.assertIn("sheet-avery:Roles", out["reads"])
+        self.assertIn("YOUR_SHEET_ID:Companies", out["reads"])
+        sched = [c["args"]["prompt"] for c in out["tools"] if c["args"].get("trigger_id") == "trig_S" and "prompt" in c["args"]][-1]
+        self.assertIn('<<<JOBFINDER_PROFILES\n{"main":true,"profiles":["avery","p0","p1","p2","p3"]}', sched)
+        self.assertLess(sched.index("<<<JOBFINDER_INBOX\n"), sched.index("<<<JOBFINDER_INBOX profile=avery"),
+                        "the main queue comes first, as older runs read the first block")
+        from jobfinder.inbox import parse_text
+        self.assertEqual(parse_text(sched)["roles"], [], "older runs still read the main queue")
+        run = [c["args"]["prompt"] for c in out["tools"] if c["args"].get("trigger_id") == "trig_R" and "prompt" in c["args"]][-1]
+        self.assertIn('{"main":false,"profiles":["avery"]}', run)
+        self.assertIn("<<<JOBFINDER_INBOX profile=avery", run)
 
     def test_search_times_make_the_page_own_schedule(self):
         js = r"""

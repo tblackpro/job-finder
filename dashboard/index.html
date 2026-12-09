@@ -8,7 +8,8 @@
   .jd-tracker-link { display: inline-flex; align-items: center; gap: 6px; padding: var(--cds-pad-xs) var(--cds-pad-md); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-panel); color: var(--color-fg); text-decoration: none; font-size: var(--cds-font-size-body); font-weight: var(--cds-font-weight-medium); white-space: nowrap; }
   .jd-tracker-link:hover { border-color: var(--color-fg-muted); }
   .jd-tracker-link:focus-visible { outline: 2px solid var(--color-fg-muted); outline-offset: 2px; }
-  .jd-links { display: flex; flex-wrap: wrap; gap: var(--cds-gap-sm); }
+  .jd-links { display: flex; flex-wrap: wrap; gap: var(--cds-gap-sm); align-items: center; }
+  .jd-profile { font: inherit; font-size: var(--cds-font-size-body); padding: 4px 8px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-panel); color: inherit; }
   .jd-co-btn { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: var(--color-border-line); text-underline-offset: 3px; }
   .jd-co-btn:hover { text-decoration-color: currentColor; }
   .jd-co-btn:focus-visible { outline: 2px solid var(--color-fg-muted); outline-offset: 2px; }
@@ -93,7 +94,8 @@
     <div class="jd-titlebar">
       <h1 class="jd-title">Job Search Dashboard</h1>
       <div class="jd-links">
-        <a class="jd-tracker-link" href="YOUR_EVALUATOR_URL" target="_blank" rel="noopener">Job Search Workbench <span aria-hidden="true">&#8599;</span></a>
+        <span class="jd-links" id="jdProfile" aria-label="Profiles: open another job seeker's dashboard" hidden></span>
+        <a class="jd-tracker-link" id="jdWorkbench" href="YOUR_EVALUATOR_URL" target="_blank" rel="noopener">Job Search Workbench <span aria-hidden="true">&#8599;</span></a>
         <a class="jd-tracker-link" href="YOUR_TRACKER_URL" target="_blank" rel="noopener">Open tracker <span aria-hidden="true">&#8599;</span></a>
       </div>
     </div>
@@ -437,6 +439,25 @@
 </script>
 
 <script>
+  // Profiles (Dec 9, 2026): one dashboard per profile. When a profile is added, Claude fills JD_PROFILES in every
+  // copy ({name, label, url}; the main profile's name is '') and sets JD_PROFILE in each copy to its own profile.
+  const JD_PROFILE = '';
+  const JD_PROFILES = [];
+  (function jdProfileMenu() {
+    const wb = document.getElementById('jdWorkbench');
+    if (wb && JD_PROFILE) wb.href += '#p-' + JD_PROFILE;
+    // Plain links, not a select: the artifact frame blocks window.open, but a clicked link opens (Dec 9 trial)
+    const box = document.getElementById('jdProfile');
+    if (!box || JD_PROFILES.length < 2) return;
+    const me = JD_PROFILES.find((x) => x.name === JD_PROFILE);
+    if (me) { const cur = document.createElement('span'); cur.className = 'jd-profile jd-profile-current'; cur.textContent = me.label; cur.title = "This dashboard's profile"; box.append(cur); }
+    for (const p of JD_PROFILES) {
+      if (p.name === JD_PROFILE || !/^https:\/\//.test(p.url)) continue;
+      const a = document.createElement('a'); a.className = 'jd-tracker-link jd-profile-link'; a.href = p.url; a.target = '_blank'; a.rel = 'noopener';
+      a.title = 'Open the dashboard for ' + p.label; a.textContent = p.label + ' ↗'; box.append(a);
+    }
+    box.hidden = false;
+  })();
   const jdNum = (v) => { if (v && typeof v === 'object' && 'number' in v) v = v.number; const n = typeof v === 'number' ? v : parseFloat(v); return Number.isFinite(n) ? n : null; };
   const jdFmt = (v) => { const n = jdNum(v); return n === null ? '' : (Math.round(n * 10) / 10).toFixed(1).replace(/\.0$/, ''); };
   const jdWhen = (v) => {
@@ -585,7 +606,7 @@
     }
   });
 
-  function jdTailorUrl(k) { return 'YOUR_EVALUATOR_URL#t-' + jdTag(k); }
+  function jdTailorUrl(k) { return 'YOUR_EVALUATOR_URL#' + (JD_PROFILE ? 'p-' + JD_PROFILE + '&' : '') + 't-' + jdTag(k); }
   function jdTag(k) { let h = 0x811c9dc5; for (const ch of jdText(k).replace(/^'/, '')) { h ^= ch.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(36); }
 
   dash.draw('bars', (el) => {

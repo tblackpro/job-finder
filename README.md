@@ -49,6 +49,11 @@ and runs that failed whenever the computer went to sleep.
    the workbench with the role, its posting and its scores filled in.
 10. **Lets the job seeker run it.** Pick the hours searches run, up to 10 a day,
     or start one now. One search runs at a time.
+11. **Serves more than one job seeker.** Each profile keeps its own documents,
+    tracker, dashboard and queue and, if wanted, its own company list. Both
+    pages switch between profiles. One search covers up to 5 profiles turned
+    on besides the main one, reading the job feeds once and scoring each
+    profile in turn.
 
 ## Features
 
@@ -181,6 +186,16 @@ and runs that failed whenever the computer went to sleep.
   history and tracker apart from every other. A one time scan can keep a
   person's documents on one PC and out of git, and the public export's privacy
   check covers every profile.
+- **Every profile in one search.** A scheduled search covers the main profile
+  and up to 5 profiles turned on under Search times, one after another, under
+  one lock; Run now searches the profile shown. The job feeds are read once: a
+  profile reuses the postings the main search just read and applies its own
+  windows, filters and scoring.
+- **A company list per profile.** A profile searches the main company list, or
+  keeps its own Companies tab in its own tracker, started as a copy of the main
+  one and managed the same way.
+- **Share a profile's tracker.** Its Sheet is shared from the Share dialog or
+  downloaded; the Status and My Notes its job seeker sets reach the next run.
 - **A fictional example profile** ships with the public version, so the whole
   pipeline can be tried without personal data.
 
@@ -199,6 +214,7 @@ and runs that failed whenever the computer went to sleep.
 | Only confirmed experience counts | The evaluator never invents experience, metrics or frameworks; anything unconfirmed is listed as a gap to close. |
 | Pages hand changes to the next search | The platform lets a page read the spreadsheet but not change it. So the workbench queues roles, scores and company changes, and each search carries that queue in its own task, with no step waiting for an approval. |
 | Read only what a run needs | Each run copies what it reads from the spreadsheet into its own work, which costs time and usage. So it reads the Status column of recent roles, then only the few role keys that changed, and the archive reads only the oldest rows. |
+| Search profiles one after another | Each profile adds its own scoring, so a search takes at most 5 besides the main one. They run in turn, never in parallel: job sites rate limit, Workday most of all, and each profile writes its own tracker. A new profile leaves Workday off until its own job titles are set. |
 
 ## What did not work, and what replaced it
 - **LinkedIn and Indeed.** LinkedIn refuses automated searches that identify
@@ -220,7 +236,7 @@ The dashboard and the Job Search Workbench with sample results for the
 fictional example profile. The companies, roles and scores are made up for
 illustration.
 
-![Dashboard: notifications, then roles found, scored and sorted](docs/screenshots/dashboard.png)
+![Dashboard: a profile menu, notifications, then roles found, scored and sorted](docs/screenshots/dashboard.png)
 
 ![Dashboard: notifications for companies a search paused, with the reason](docs/screenshots/notices.png)
 
@@ -230,7 +246,7 @@ illustration.
 
 ![Job Search Workbench: a pasted posting scored with the same rubric, with a tailored resume and cover letter one click away](docs/screenshots/evaluate.png)
 
-![Job Search Workbench: add or manage companies, what waits for the next search, search times and Run now](docs/screenshots/evaluate-queue.png)
+![Job Search Workbench: add or manage companies, what waits for the next search, search times with the profiles they cover, and Run now](docs/screenshots/evaluate-queue.png)
 
 ## How it works
 ```
@@ -321,8 +337,8 @@ of `companies.toml`. Without a Sheet, `data/roles.csv` is the tracker and
 - [x] A new score for a tracked role can go back to the tracker: the next run
   writes Overall, Cold and Warm Score and Recommendation, never Status or My Notes
 - [x] Profiles: each job seeker's documents, filters, history and tracker kept
-  apart (`--profile NAME` before any command); every profile searches the main
-  Companies tab
+  apart (`--profile NAME` before any command); a profile searches the main
+  Companies tab unless it keeps its own
 - [x] Add a profile from documents: a Claude session on the home PC drafts the
   filters from the resume for a yes, makes the tracker Sheet, then scans every
   searched company for the last 7 days
@@ -337,21 +353,34 @@ of `companies.toml`. Without a Sheet, `data/roles.csv` is the tracker and
   for an approval
 - [x] One search at a time: each search takes a lock first, and a search that
   finds one running stops and says so; its companies catch up next run
+- [x] A dashboard and workbench for each profile: the workbench switches
+  profile in place (its own documents, queue, inbox and base resume), each
+  dashboard copy has a profile menu, and Run now searches the profile shown
+- [x] Scheduled searches cover up to 5 profiles turned on under Search times,
+  strictly one after another under one lock, each with its own Sheet, commit
+  and report
+- [x] Workday off for a new profile until its settings turn it on, with its
+  own Workday terms
+- [x] One read of the job feeds per search: a profile reuses the postings the
+  main search read in the last few hours where they cover its search terms
+- [x] A company list per profile: the main list, or its own Companies tab
+  (started as a copy of the main one) that works like the main one
+- [x] Share a profile's tracker: a how to, and its Status edits reach its next run
 
 ## Backlog
 Planned improvements, roughly in order. Runs still never apply to jobs or contact anyone.
 
-1. **Profiles, the rest.** Profiles, adding one, one time scans, disable and
-   remove are done. Still to come:
-   - **Scheduled searches for every enabled profile,** one profile after another,
-     sharing one read of the job feeds.
-   - **A dashboard and workbench for each profile,** so its documents, queue and
-     inbox stay its own, and Run now works for it too.
-   - **Share a profile's tracker with its job seeker.** One link that stays the
-     same as scans add roles. With edit access, the Status and My Notes they set
-     reach the next run, as they do for the main profile.
-   - **A company list per profile.** Later. For now every profile searches the
-     main Companies tab.
+1. **Profiles, the rest.** Profiles are built, pages and runs. Still to come:
+   - **The first live search with a second profile,** to time it and check its
+     Sheet sync end to end.
+   - **A live Workday search for a second profile.** Workday is off for a new
+     profile until its settings turn it on, with its own Workday terms; the
+     first live Workday search of one is to be watched on the home PC. The
+     home PC's Workday cache holds the main profile's title matches only, so a
+     profile with other titles reading it finds only roles matching both.
+   - **Careers page lookups for a profile's own list.** The home PC scans
+     careers pages for the main list only; a company added to a profile's own
+     list by a careers link waits until the main list has it too.
 2. **LinkedIn and Indeed.** Possible future sources, tracked here. Both refuse
    automated searches today, so they come in only through access the sites
    allow, such as an official partner program.

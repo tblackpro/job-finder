@@ -124,3 +124,14 @@ class OtherProfilesMarkers(unittest.TestCase):
             self.assertIn(w, words)
         self.assertIn("boise", self.ex.forbidden(self.root))
 
+
+class ProfileMenuBlanked(unittest.TestCase):
+    def test_dashboard_profile_list_is_emptied(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("export_public", Path(__file__).resolve().parent.parent / "scripts" / "export_public.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        text = ("  const JD_PROFILE = '';\n  const JD_PROFILES = [];\n  (function jdProfileMenu() {")
+        for pat, new in mod.REPLACE_RE:
+            text = pat.sub(new, text)
+        self.assertEqual(text, "  const JD_PROFILE = '';\n  const JD_PROFILES = [];\n  (function jdProfileMenu() {")

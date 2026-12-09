@@ -22,6 +22,11 @@ Curated Filter, Notes and Favorite are never written for existing rows, except
 what the user queued on the Job Search Workbench (see inbox.py): Favorite and
 Searched for a star, pause or resume, and deleting the row for a remove. Those
 count from the run that reads the queue, and the snapshot follows the deletions.
+
+A profile with its own company list (settings.toml company_list = "own", see
+config.py) runs all of this against the Companies tab in its own tracker Sheet,
+with its files in its own data and out folders. It reads the main profile's
+lookup records too, so a company main already looked up is not looked up again.
 """
 from __future__ import annotations
 
@@ -29,7 +34,7 @@ import datetime as dt
 import json
 from pathlib import Path
 
-from .config import MAIN_DATA as DATA, MAIN_OUT as OUT   # shared: the main Companies tab
+from .config import COMPANY_DATA as DATA, COMPANY_OUT as OUT, COMPANY_WRITER, MAIN_DATA, OWN_COMPANIES, rel
 from .discover import LABELS, SUPPORTED, discover
 from .filters import normalize
 
@@ -42,6 +47,8 @@ CELLS_EXTRA = OUT / "companies_cells_extra.json"  # readCells of the C:D ranges 
 NEED = OUT / "companies_need.json"
 WRITEBACK = OUT / "companies_writeback.json"
 ACTIVITY = DATA / "company_activity.json"       # per company: when its no-roles clock started
+# A profile with its own list also reads the main profile's lookups
+MAIN_FOUND = [MAIN_DATA / "companies_found.json", MAIN_DATA / "companies_found_home.json"] if OWN_COMPANIES else []
 
 SHEET = "Companies"
 COLUMNS = ["Company", "Searched", "ATS", "Board or Host", "Curated Filter", "Last Searched",
@@ -67,13 +74,27 @@ def _save(path: Path, data) -> None:
     path.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n", encoding="utf-8")
 
 
-def read_found() -> dict:
-    """Cloud and home PC discovery records; the newer check wins."""
-    out = dict(_load(FOUND, {}))
-    for k, rec in _load(FOUND_HOME, {}).items():
+def _newer(out: dict, recs: dict) -> None:
+    for k, rec in recs.items():
         cur = out.get(k)
         if cur is None or cur.get("readable") == "Checking" or rec.get("checked_at", "") >= cur.get("checked_at", ""):
             out[k] = rec
+
+
+def main_found() -> dict:
+    """The main profile's lookups, for a profile with its own list (else empty)."""
+    out: dict = {}
+    for path in MAIN_FOUND:
+        _newer(out, _load(path, {}))
+    return out
+
+
+def read_found() -> dict:
+    """Cloud and home PC discovery records; the newer check wins. A profile with
+    its own list reads the main profile's records as well."""
+    out = main_found()
+    _newer(out, _load(FOUND, {}))
+    _newer(out, _load(FOUND_HOME, {}))
     return out
 
 
@@ -144,10 +165,9 @@ def merge(toml_companies: list[dict], snap: dict | None = None, found: dict | No
 
 def _queued_actions() -> dict[str, dict]:
     """Company key -> {"favorite": star|unstar, "search": pause|resume|remove} from the inbox."""
-    from .config import IS_MAIN
     from .inbox import ACTIONS, queued_changes
     out: dict[str, dict] = {}
-    if not IS_MAIN:             # only the main profile's workbench changes the Companies tab
+    if not COMPANY_WRITER:      # a profile on the main list changes no Companies tab
         return out
     for ch in queued_changes():
         out.setdefault(key(ch["name"]), {})[ACTIONS[ch["action"]]] = ch["action"]
@@ -222,7 +242,7 @@ def pull(toml_companies: list[dict], raw, log=print, extra=None) -> int:
     if need:
         _save(NEED, {"ranges": _ranges(need)})
         log("Read ATS and Board for rows not in companies.toml, save the results as a JSON list to "
-            "out/companies_cells_extra.json, then run pull again. Ranges: " + ", ".join(_ranges(need)))
+            f"{rel(CELLS_EXTRA)}, then run pull again. Ranges: " + ", ".join(_ranges(need)))
         return 2
     if prev_rows and len(rows) < len(prev_rows) / 2:
         log(f"Companies tab read has {len(rows)} rows, the last had {len(prev_rows)}; "
@@ -269,6 +289,7 @@ def pull(toml_companies: list[dict], raw, log=print, extra=None) -> int:
     toml_keys = {key(c["name"]) for c in toml_companies}
     found = _load(FOUND, {})
     home = _load(FOUND_HOME, {})
+    shared = main_found()                                  # a profile with its own list: main's lookups
     looked = []
     for r in rows:
         k = key(r["name"])
@@ -280,6 +301,9 @@ def pull(toml_companies: list[dict], raw, log=print, extra=None) -> int:
         h = home.get(k)
         if _matches(h, r):
             continue                                       # the home PC already checked it
+        m = shared.get(k)
+        if _matches(m, r) and m.get("readable") != "Checking":
+            continue                                       # the main profile already looked it up
         found[k] = discover(r["name"], r.get("ats"), r.get("board"), web=False)
         looked.append(f"{r['name']}: {found[k]['readable']} ({found[k]['note']})")
 
@@ -677,14 +701,14 @@ def plan_writeback(toml_companies: list[dict], log=print) -> dict | None:
                    + (f"; {len(changes)} company changes from the workbench" if changes else ""),
     }
     _save(WRITEBACK, plan)
-    log(f"Companies tab writeback: {plan['summary']} (out/companies_writeback.json)")
+    log(f"Companies tab writeback: {plan['summary']} ({rel(WRITEBACK)})")
     return plan
 
 
 def mark_written(log=print) -> int:
     plan = _load(WRITEBACK, None)
     if not plan:
-        log("No out/companies_writeback.json")
+        log(f"No {rel(WRITEBACK)}")
         return 1
     snap = _load(SNAPSHOT, {})
     written = snap.setdefault("written", {})
@@ -728,13 +752,18 @@ def discover_pending(toml_companies: list[dict], web: bool = False, log=print) -
     snap = _load(SNAPSHOT, {})
     toml_keys = {key(c["name"]) for c in toml_companies}
     found, home = _load(FOUND, {}), _load(FOUND_HOME, {})
+    shared = main_found()
     n = 0
     for r in snap.get("rows", []):
         k = key(r["name"])
         if k in toml_keys or r.get("row") is None or _matches(home.get(k), r):
             continue
-        rec = found.get(k)
-        if _matches(rec, r) and rec.get("readable") != "Checking":
+        for rec in (found.get(k), shared.get(k)):
+            if _matches(rec, r) and rec.get("readable") != "Checking":
+                break
+        else:
+            rec = None
+        if rec is not None:
             continue
         home[k] = discover(r["name"], r.get("ats"), r.get("board"), web=web)
         log(f"  Looked up {r['name']}: {home[k]['readable']} ({home[k]['note']})")
@@ -749,7 +778,7 @@ def discover_pending(toml_companies: list[dict], web: bool = False, log=print) -
 def preview(toml_companies: list[dict], log=print) -> int:
     snap = _load(SNAPSHOT, {})
     if not snap.get("rows"):
-        log("No Companies tab snapshot yet (data/companies_sheet.json). Runs use companies.toml as is.")
+        log(f"No Companies tab snapshot yet ({rel(SNAPSHOT)}). Runs use companies.toml as is.")
         return 0
     merged = merge(toml_companies, snap)
     before = {c["name"]: c.get("enabled", True) for c in toml_companies}

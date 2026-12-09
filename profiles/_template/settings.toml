@@ -6,6 +6,21 @@
 enabled = true
 # true: a one time scan, never searched on a schedule (Backlog 1c).
 one_time = false
+# This job seeker's name on the pages' profile menus (python -m jobfinder profiles registry).
+label = ""
+# "main": search the main profile's Companies tab, read only. "own": keep a
+# Companies tab in this profile's own tracker Sheet, which works like the main
+# one (switch with python -m jobfinder profiles companies NAME own|main; own
+# starts as a copy of the main list).
+company_list = "main"
+
+[search]
+# Workday companies are off for a new profile: its fetch skips them until this
+# is true. Before turning it on, set this profile's Workday search terms in its
+# filters.toml [search] workday_terms (else its terms are used). With the home
+# PC Workday cache (workday_source = "cache"), only roles matching the main
+# profile's titles too are found, since the cache holds the main profile's matches.
+workday = false
 
 [tracker]
 # This profile's own tracker Sheet and workbench queue. Left out, the profile
@@ -15,6 +30,7 @@ one_time = false
 # inbox_name = ""
 # workbook_node = ""   # the Sheet's workbook node id, from the result that made it
 # dashboard_id = ""
+# dashboard_url = ""
 
 [private]
 # This job seeker's personal details: full name, phone, city, and anything

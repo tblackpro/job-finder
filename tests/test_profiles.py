@@ -123,7 +123,7 @@ class ProfilesKeptApart(unittest.TestCase):
         for args in (("companies", "writeback"), ("companies", "pull"), ("workday",)):
             rc, out = SB.cli(*args)
             self.assertEqual(rc, 2, args)
-            self.assertIn("belong to the main profile", out)
+            self.assertIn("to the main profile", out)
         rc, out = SB.cli("companies", "preview")
         self.assertNotEqual(rc, 2, "preview only reads")
 
@@ -208,6 +208,7 @@ class ManageProfiles(unittest.TestCase):
             state = self.state("jordan")
             self.assertTrue(state["one_time"])
             self.assertEqual(SB.jf.config.load_settings("jordan")["tracker"], {}, "no tracker until one is made")
+            self.assertFalse(SB.jf.config.workday_enabled("jordan"), "Workday is off for a new profile")
             SB.use_profile("jordan")
             self.assertTrue(SB.jf.config.load_profile().filters["search"]["terms"], "the draft filters load")
             SB.use_profile(None)

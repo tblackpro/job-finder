@@ -96,6 +96,9 @@ workday_minutes = 6
 # Workday limits how often it is asked: each run searches this many Workday
 # companies, the ones searched longest ago first.
 workday_per_run = 3
+# Workday search terms, if they differ from terms above (a profile besides the
+# main one also needs [search] workday = true in its settings.toml).
+# workday_terms = []
 # Where Workday postings come from. "cache": a job on the user's PC reads
 # Workday (data center networks are throttled) and saves data/workday_cache.json;
 # cloud runs read that file. "live": each run calls Workday directly.

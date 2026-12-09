@@ -24,11 +24,15 @@
   python -m jobfinder archive written              those edits landed
   python -m jobfinder lock take --by SLOT|release|status   one search at a time
   python -m jobfinder profiles list|add|local|disable|enable|remove [NAME]   other profiles
+  python -m jobfinder profiles companies NAME own|main   NAME's own company list, or the main one
+  python -m jobfinder profiles scheduled [FILE]    which profiles this search covers (out/inbox.txt)
+  python -m jobfinder profiles registry            the workbench's profile list (db private/profiles)
 
 Any command takes --profile NAME first (python -m jobfinder --profile NAME fetch)
 to serve another profile: its files are data/profiles/NAME and out/profiles/NAME
 (see jobfinder/config.py). Without it, the main profile in config/settings.toml.
-Companies tab and Workday commands belong to the main profile.
+Workday commands belong to the main profile; Companies tab commands to the main
+profile and to a profile with its own company list.
 """
 from __future__ import annotations
 
@@ -43,7 +47,7 @@ if __name__ == "__main__" and "--profile" in sys.argv[1:-1]:
     os.environ["JOBFINDER_PROFILE"] = sys.argv[sys.argv.index("--profile") + 1]
 
 from .companies import plan_writeback, record_failures
-from .config import IS_MAIN, OUT, PROFILE_NAME, load_profile, load_settings, rel
+from .config import COMPANY_WRITER, IS_MAIN, OUT, PROFILE_NAME, load_profile, load_settings, rel
 from .evaluate import evaluate_api, posting_text, validate, write_context
 from .pipeline import fetch
 from .sheet import write_sheet_rows
@@ -126,7 +130,7 @@ def cmd_record(args) -> int:
         # Only now do searched companies' windows move forward; a run that dies
         # before recording leaves them where they were.
         update_source_state(run.get("source_ok") or {})
-        if IS_MAIN:      # company records are the main profile's (the main Companies tab)
+        if COMPANY_WRITER:   # company records: the main profile's, or a profile's own list
             try:
                 record_failures(run.get("source_ok") or {}, run.get("failed_companies") or {})
             except Exception as e:
@@ -164,7 +168,7 @@ def cmd_record(args) -> int:
     write_sheet_rows(added, run_row, scores, postings)
     from .tracker_status import note_inserted
     note_inserted([r["Dedup Key"] for r in added])   # they go in at the top of the Roles tab
-    if IS_MAIN:
+    if COMPANY_WRITER:
         try:                               # the Companies tab is secondary; never fail a record over it
             plan_writeback(load_profile().toml_companies)
         except Exception as e:
@@ -289,8 +293,10 @@ def main(argv=None) -> int:
     lk.add_argument("action", choices=["take", "release", "status"])
     lk.add_argument("--by", default="", help="take: who searches, e.g. the slot 12:00 or 'Run now'")
     pp = sub.add_parser("profiles", help="list, keep local, disable, enable or remove a profile (see jobfinder/profiles.py)")
-    pp.add_argument("action", choices=["list", "add", "local", "disable", "enable", "remove"])
-    pp.add_argument("name", nargs="?")
+    pp.add_argument("action", choices=["list", "add", "local", "disable", "enable", "remove",
+                                       "companies", "scheduled", "registry"])
+    pp.add_argument("name", nargs="?", help="the profile (scheduled: the file holding the prompt's blocks)")
+    pp.add_argument("which", nargs="?", choices=["own", "main"], help="companies: own list or the main one")
     pp.add_argument("--yes", action="store_true", help="remove: the user agreed")
     pp.add_argument("--local", action="store_true", help="add: keep its documents and roles out of git")
     pp.add_argument("--one-time", action="store_true", help="add: a one time scan, never scheduled")
@@ -307,9 +313,14 @@ def main(argv=None) -> int:
         print(f"--profile {args.profile} must come before the command (python -m jobfinder --profile "
               f"{args.profile} {args.cmd}); this process serves {PROFILE_NAME}")
         return 2
-    if not IS_MAIN and (args.cmd == "workday" or (args.cmd == "companies" and args.action not in ("preview", "find"))):
-        print(f"The Companies tab and the Workday cache belong to the main profile; "
-              f"run {args.cmd} without --profile ({PROFILE_NAME} reads them only)")
+    if not IS_MAIN and args.cmd == "workday":
+        print("The Workday cache belongs to the main profile; run workday without --profile "
+              "(it holds only the main profile's title matches)")
+        return 2
+    if not COMPANY_WRITER and args.cmd == "companies" and args.action not in ("preview", "find"):
+        print(f"{PROFILE_NAME} searches the main Companies tab, which belongs to the main profile; run "
+              f"{args.cmd} without --profile ({PROFILE_NAME} reads it only), or give {PROFILE_NAME} its own list "
+              f"with `python -m jobfinder profiles companies {PROFILE_NAME} own`")
         return 2
 
     if args.cmd == "lock":                       # see jobfinder/lock.py
@@ -321,6 +332,10 @@ def main(argv=None) -> int:
         from . import profiles as P
         if args.action == "list":
             return P.show()
+        if args.action == "scheduled":
+            return P.scheduled(Path(args.name) if args.name else None)
+        if args.action == "registry":
+            return P.registry()
         if not args.name:
             print(f"profiles {args.action} needs a profile name")
             return 2
@@ -330,6 +345,11 @@ def main(argv=None) -> int:
             return P.make_local(args.name)
         if args.action in ("disable", "enable"):
             return P.set_enabled(args.name, args.action == "enable")
+        if args.action == "companies":
+            if not args.which:
+                print("Usage: python -m jobfinder profiles companies NAME own|main")
+                return 2
+            return P.set_company_list(args.name, args.which)
         return P.remove(args.name, args.yes)
     if args.cmd == "inbox":                      # the workbench's queue (see jobfinder/inbox.py)
         from .inbox import pull as inbox_pull

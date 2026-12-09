@@ -185,6 +185,9 @@ def dash_data() -> dict:
 
 def dashboard(data: dict | None = None) -> str:
     src = (REPO / "dashboard" / "index.html").read_text(encoding="utf-8")
+    # The main copy may list real profiles; tests start from the main profile alone
+    src = re.sub(r"const JD_PROFILE = '[^']*';", "const JD_PROFILE = '';", src)
+    src = re.sub(r"const JD_PROFILES = \[.*?\];", "const JD_PROFILES = [];", src, flags=re.S)
     head = ('<!DOCTYPE html><html><head><meta charset="utf-8">'
             '<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>' + DASH_CSS
             + DASH_RUNTIME.replace("__DATA__", json.dumps(data or dash_data())) + "<!--TEST--></head><body>")
@@ -197,15 +200,18 @@ document.documentElement.dataset.theme = 'light';
 const FAKE = __DATA__;
 window.__calls = {sample: [], tools: [], saved: [], db: []};
 const snap = (exists, data, id) => ({exists, id, data: () => data});
-const store = {docs: FAKE.docs.slice(), evals: FAKE.evals.slice(), queue: FAKE.queue, base: FAKE.base, inbox: FAKE.inbox, runnow: FAKE.runnow, schedule: FAKE.schedule};
+const store = {docs: FAKE.docs.slice(), evals: FAKE.evals.slice(), queue: FAKE.queue, base: FAKE.base, inbox: FAKE.inbox, runnow: FAKE.runnow, schedule: FAKE.schedule, extra: FAKE.extra || {}};
+if (FAKE.pick) localStorage.setItem('jf-profile', FAKE.pick);
 const fakeDb = {
   doc(p) { return {
-    async get() { const v = {'private/queue': store.queue, 'private/baseResume': store.base, 'private/inbox': store.inbox, 'private/runnow': store.runnow, 'private/schedule': store.schedule}[p];
+    async get() { const known = {'private/queue': store.queue, 'private/baseResume': store.base, 'private/inbox': store.inbox, 'private/runnow': store.runnow, 'private/schedule': store.schedule};
+                  const v = p in known ? known[p] : store.extra[p];
                   return snap(!!v, v); },
     async set(v) { __calls.db.push(p); if (p === 'private/queue') store.queue = JSON.parse(JSON.stringify(v));
-                   if (p === 'private/baseResume') store.base = v; if (p === 'private/inbox') store.inbox = v; if (p === 'private/runnow') store.runnow = JSON.parse(JSON.stringify(v)); if (p === 'private/schedule') store.schedule = JSON.parse(JSON.stringify(v)); } }; },
+                   if (p === 'private/baseResume') store.base = v; if (p === 'private/inbox') store.inbox = v; if (p === 'private/runnow') store.runnow = JSON.parse(JSON.stringify(v)); if (p === 'private/schedule') store.schedule = JSON.parse(JSON.stringify(v));
+                   if (!['private/queue', 'private/baseResume', 'private/inbox', 'private/runnow', 'private/schedule'].includes(p)) store.extra[p] = JSON.parse(JSON.stringify(v)); } }; },
   collection(p) {
-    const list = p.includes('docs') ? store.docs : store.evals;
+    const list = p === 'private/docs/items' ? store.docs : p === 'private/evals/items' ? store.evals : (store.extra[p] = store.extra[p] || []);
     const q = { async get() { return {docs: list.map((d, i) => ({id: d.id || 'e' + i, data: () => d}))}; },
                 orderBy() { return q; }, limit() { return q; },
                 async add(v) { list.unshift(v); return {id: 'new' + list.length}; },
@@ -215,14 +221,14 @@ const fakeDb = {
 function readRange(sheet, range) {
   const m = /^([A-Z]+)(\d+):([A-Z]+)(\d+)$/.exec(range); const col = s => s.charCodeAt(0) - 64;
   const rows = {}, tab = FAKE.sheet[sheet] || {};
-  for (let n = +m[2]; n <= +m[4]; n++) if (tab[n]) rows[n] = tab[n].slice(col(m[1]) - 1, col(m[3]));
+  for (let n = +m[2]; n <= +m[4]; n++) if (tab && tab[n]) rows[n] = tab[n].slice(col(m[1]) - 1, col(m[3]));
   return {rows};
 }
 const fakeMcp = {
   async describeTool(server, tool) { return {inputSchema: {properties: {name: {}, prompt: {}, trigger_id: {}, enabled: {}}}}; },
   async callTool(server, tool, args) {
     __calls.tools.push({server, tool, args: JSON.parse(JSON.stringify(args))});
-    if (tool === 'read') return readRange(args.payload.sheet, args.payload.range);
+    if (tool === 'read') return readRange((args.container.id === 'YOUR_SHEET_ID' ? '' : args.container.id + ':') + args.payload.sheet, args.payload.range);
     if (tool === 'create_trigger') return {id: 'trig_TEST0001'};
     return {ok: true};
   } };

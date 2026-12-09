@@ -15,6 +15,12 @@ context brief. Score updates (a tracked role scored again on the page, Dec 8,
 data/roles.csv and in the Sheet; nothing else on the row changes. The run never
 writes the task: the page drops items once it sees
 them in the Sheet, and anything sent twice is skipped by its Dedup Key or name.
+
+Profiles (Dec 9, 2026). Each profile has its own queue. A search task's prompt
+ends with the main profile's block (`<<<JOBFINDER_INBOX`) and one block per
+profile it covers (`<<<JOBFINDER_INBOX profile=NAME`). `inbox` reads the main
+block; `--profile NAME inbox` reads that profile's block, from its own
+out/profiles/NAME/inbox.txt (written by `profiles scheduled`) or else out/inbox.txt.
 """
 from __future__ import annotations
 
@@ -22,10 +28,11 @@ import datetime as dt
 import json
 import re
 
-from .config import DATA, OUT
+from .config import DATA, IS_MAIN, MAIN_OUT, OUT, PROFILE_NAME
 
 MARK_A = "<<<JOBFINDER_INBOX"
 MARK_B = "JOBFINDER_INBOX>>>"
+BLOCK = re.compile(re.escape(MARK_A) + r"((?:[ \t]+profile=[a-z0-9_-]+)?)(.*?)" + re.escape(MARK_B), re.S)
 RAW = OUT / "inbox.txt"
 ACTIONS = {"star": "favorite", "unstar": "favorite", "pause": "search", "resume": "search", "remove": "search"}
 PARSED = OUT / "inbox.json"
@@ -40,9 +47,21 @@ TEXT_FIELDS = ["company", "title", "location", "work_setup", "salary", "posted",
                "link", "fit_summary", "gap_note", "status", "found", "slot"]
 
 
-def parse_text(text: str) -> dict:
-    a, b = text.find(MARK_A), text.find(MARK_B)
-    body = text[a + len(MARK_A):b] if a >= 0 and b > a else text
+def _block_profile(head: str) -> str | None:
+    m = re.search(r"profile=([a-z0-9_-]+)", head)
+    return m.group(1) if m else None
+
+
+def parse_text(text: str, profile: str | None = None) -> dict:
+    """The queue in one block: the main profile's (no profile=) when profile is
+    None, else that profile's. Text without any block is read whole (main only)."""
+    blocks = list(BLOCK.finditer(text))
+    if blocks:
+        body = next((m.group(2) for m in blocks if _block_profile(m.group(1)) == profile), "")
+    elif profile is None:
+        body = text
+    else:
+        body = ""
     body = body.strip()
     if not body:
         return {"roles": [], "companies": []}
@@ -61,12 +80,13 @@ def _num(v):
 def pull(text: str | None = None, log=print) -> int:
     from .filters import dedup_key, normalize
     if text is None:
-        if not RAW.exists():
-            log("No out/inbox.txt; nothing queued")
+        src = RAW if RAW.exists() or IS_MAIN else MAIN_OUT / "inbox.txt"
+        if not src.exists():
+            log(f"No {RAW.relative_to(MAIN_OUT.parent).as_posix()}; nothing queued")
             return 0
-        text = RAW.read_text(encoding="utf-8")
+        text = src.read_text(encoding="utf-8")
     try:
-        data = parse_text(text)
+        data = parse_text(text, None if IS_MAIN else PROFILE_NAME)
     except ValueError as e:
         log(f"Inbox could not be read ({e}); skipped")
         return 1
@@ -121,7 +141,7 @@ def pull(text: str | None = None, log=print) -> int:
     PARSED.parent.mkdir(parents=True, exist_ok=True)
     PARSED.write_text(json.dumps({"roles": roles, "companies": companies, "changes": changes,
                                   "scores": list(scores.values())}, indent=1), encoding="utf-8")
-    log(f"Inbox: {len(roles)} roles, {len(companies)} companies and {len(changes)} company changes queued from the workbench"
+    log(("Inbox" if IS_MAIN else f"Inbox for {PROFILE_NAME}") + f": {len(roles)} roles, {len(companies)} companies and {len(changes)} company changes queued from the workbench"
         + (f"; {bad} entries skipped as incomplete" if bad else "")
         + (f"; {len(scores)} new scores for roles already tracked" if scores else ""))
     if ctx_new or ctx_gone:
