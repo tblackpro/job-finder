@@ -197,13 +197,13 @@ document.documentElement.dataset.theme = 'light';
 const FAKE = __DATA__;
 window.__calls = {sample: [], tools: [], saved: [], db: []};
 const snap = (exists, data, id) => ({exists, id, data: () => data});
-const store = {docs: FAKE.docs.slice(), evals: FAKE.evals.slice(), queue: FAKE.queue, base: FAKE.base, inbox: FAKE.inbox, runnow: FAKE.runnow};
+const store = {docs: FAKE.docs.slice(), evals: FAKE.evals.slice(), queue: FAKE.queue, base: FAKE.base, inbox: FAKE.inbox, runnow: FAKE.runnow, schedule: FAKE.schedule};
 const fakeDb = {
   doc(p) { return {
-    async get() { const v = {'private/queue': store.queue, 'private/baseResume': store.base, 'private/inbox': store.inbox, 'private/runnow': store.runnow}[p];
+    async get() { const v = {'private/queue': store.queue, 'private/baseResume': store.base, 'private/inbox': store.inbox, 'private/runnow': store.runnow, 'private/schedule': store.schedule}[p];
                   return snap(!!v, v); },
     async set(v) { __calls.db.push(p); if (p === 'private/queue') store.queue = JSON.parse(JSON.stringify(v));
-                   if (p === 'private/baseResume') store.base = v; if (p === 'private/inbox') store.inbox = v; if (p === 'private/runnow') store.runnow = JSON.parse(JSON.stringify(v)); } }; },
+                   if (p === 'private/baseResume') store.base = v; if (p === 'private/inbox') store.inbox = v; if (p === 'private/runnow') store.runnow = JSON.parse(JSON.stringify(v)); if (p === 'private/schedule') store.schedule = JSON.parse(JSON.stringify(v)); } }; },
   collection(p) {
     const list = p.includes('docs') ? store.docs : store.evals;
     const q = { async get() { return {docs: list.map((d, i) => ({id: d.id || 'e' + i, data: () => d}))}; },
@@ -318,7 +318,7 @@ def fake_state(**over) -> dict:
              3: ["Interviewing", "Tallgrass Finance", "Group Product Manager"] + [None] * 18 + ["tallgrass finance|group product manager|remote"]}
     cos = ["Northwind Pay", "Brightledger", "Quillstone", "Cobalt Systems", "Fernhill Bank"]
     companies = {i + 2: [c, c != "Cobalt Systems"] + [None] * 7 + [c == "Fernhill Bank"] for i, c in enumerate(cos)}
-    st = {"docs": docs, "evals": [], "queue": None, "inbox": None, "runnow": None,
+    st = {"docs": docs, "evals": [], "queue": None, "inbox": None, "runnow": None, "schedule": None,
           "base": {"name": "Resume.docx", "b64": base64.b64encode(resume_docx()).decode()},
           "sheet": {"Roles": roles, "Companies": companies}, "replies": {}}
     st.update(over)

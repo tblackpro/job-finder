@@ -220,9 +220,17 @@ button.small{min-height:36px;padding:0 12px;font-size:14px}
   <p id="queueState" class="note"></p>
 </section>
 
+<section id="times" class="band">
+  <h2>Search times</h2>
+  <p class="note">Searches run at these times every day, <span id="tzName"></span>, on the hour, up to 10 a day. Each search adds to your Claude usage. A change counts from the next hour on.</p>
+  <div id="timesBody"></div>
+  <div class="bar"><button id="timeAdd" type="button" class="ghost small">Add a time</button> <button id="timesSave" type="button">Save search times</button></div>
+  <div id="timesBox" class="notice hidden" style="margin-top:14px" role="status" aria-live="polite"><p id="timesState"></p></div>
+</section>
+
 <section id="runnow" class="band">
   <h2>Run a search now</h2>
-  <p class="note">Starts a search in the cloud about a minute from now, the same search the 7 AM, noon and 4 PM runs do. The queue above still waits for the next scheduled run. New roles reach the tracker in about 20 to 40 minutes. Only one search runs at a time, so if another is running this one stops and says so.</p>
+  <p class="note">Starts a search in the cloud about a minute from now, the same search the scheduled times run, and takes the queue above with it. New roles reach the tracker in about 20 to 40 minutes. Only one search runs at a time, so if another is running this one stops and says so.</p>
   <div class="bar"><button id="runNow" type="button">Run a search now</button></div>
   <div id="runBox" class="notice hidden" style="margin-top:14px" role="status" aria-live="polite"><p id="runState"></p></div>
 </section>
@@ -609,11 +617,20 @@ async function saveQueue() {
   renderQueue();
   await pushInbox();
 }
+function queueBlock() {   // the queue as the run reads it (jobfinder/inbox.py), in the inbox task and in each search task's prompt
+  const data = {version: 1, roles: queue.roles, companies: queue.companies.map(c => (c.link ? {name: c.name, link: c.link} : {name: c.name})), changes: queue.changes.map(c => ({name: c.name, action: c.action})), context: queue.context || [], scores: (queue.scores || []).map(x => ({key: x.key, overall: x.overall, cold: x.cold, warm: x.warm, recommendation: x.recommendation}))};
+  return '<<<JOBFINDER_INBOX\n' + JSON.stringify(data) + '\nJOBFINDER_INBOX>>>';
+}
+async function pushPrompts() {   // search tasks carry the queue in their own prompt, so a run needs no Claude Code Remote call (each would wait for approval)
+  if (!mcp) return;
+  const us = await remoteSchema('update_trigger');
+  if (sched.trigger_id && sched.ready) await mcp.callTool(REMOTE, 'update_trigger', remoteFill(us, {trigger_id: sched.trigger_id, prompt: SCHED_PROMPT + '\n\n' + queueBlock()}));
+  if (runNow.trigger_id && runNow.ready) await mcp.callTool(REMOTE, 'update_trigger', remoteFill(us, {trigger_id: runNow.trigger_id, prompt: RUN_PROMPT + '\n\n' + queueBlock()}));
+}
 async function pushInbox() {
   const qs = $('queueState');
   if (!mcp) { qs.textContent = 'The queue is saved here, but this view cannot hand it to the next run.'; qs.className = 'err'; return false; }
-  const data = {version: 1, roles: queue.roles, companies: queue.companies.map(c => (c.link ? {name: c.name, link: c.link} : {name: c.name})), changes: queue.changes.map(c => ({name: c.name, action: c.action})), context: queue.context || [], scores: (queue.scores || []).map(x => ({key: x.key, overall: x.overall, cold: x.cold, warm: x.warm, recommendation: x.recommendation}))};
-  const content = INBOX_HEAD + '\n<<<JOBFINDER_INBOX\n' + JSON.stringify(data) + '\nJOBFINDER_INBOX>>>';
+  const content = INBOX_HEAD + '\n' + queueBlock();
   const schema = async t => { try { return ((await mcp.describeTool(REMOTE, t)).inputSchema || {}); } catch (e) { return {}; } };
   const fill = (sch, base) => { const p = sch.properties || {}; return 'body' in p ? Object.assign({}, base.trigger_id ? {trigger_id: base.trigger_id} : {}, {body: base}) : base; };
   let props = {}, step = 'update';
@@ -640,6 +657,8 @@ async function pushInbox() {
       const sch = await schema('update_trigger'); props = sch.properties || {};
       await mcp.callTool(REMOTE, 'update_trigger', fill(sch, {trigger_id: inboxId, prompt: content, enabled: false}));
     }
+    step = 'prompts';
+    await pushPrompts();
     queue.pushedAt = new Date().toISOString();
     if (db) db.doc('private/queue').set(queue).catch(() => {});
     qs.textContent = 'Handed to the next scheduled run.'; qs.className = 'note';
@@ -653,7 +672,79 @@ async function pushInbox() {
   }
 }
 const RUN_NAME = 'Job finder run now';
-const RUN_PROMPT = 'This is a Run now search, started from the Job Search Workbench. Put the main branch on the latest commits with `git fetch origin main && git checkout -B main origin/main`, then read config/search_run.md and follow it exactly, with the slot "Run now".';
+const RUN_PROMPT = 'This is a Run now search, started from the Job Search Workbench. Put the main branch on the latest commits with `git fetch origin main && git checkout -B main origin/main`, then read config/search_run.md and follow it exactly, with the slot "Run now". The workbench queue is the block at the end of this prompt (step 2c).';
+const TZ = 'UTC', TZ_LABEL = 'UTC';   // set your own, e.g. 'America/New_York', 'Eastern time'   // the time zone search times are set in
+const SCHED_NAME = 'Job finder searches';
+const SCHED_PROMPT = 'You are a scheduled job search run for the repository you are in, at a time set on the Job Search Workbench. Your slot is the date and hour you started in ' + TZ_LABEL + ', such as 2026-12-08 16:00. First put the main branch on the latest commits with `git fetch origin main && git checkout -B main origin/main` (do not pull, merge or reset some other way), then read config/search_run.md and follow it exactly, with that slot. It takes the search lock first, so a search already running makes this run stop and say so. The workbench queue is the block at the end of this prompt (step 2c).';
+const MAX_TIMES = 10;
+const remoteSchema = async t => { try { return ((await mcp.describeTool(REMOTE, t)).inputSchema || {}); } catch (e) { return {}; } };
+const remoteFill = (sch, base) => { const p = sch.properties || {}; return 'body' in p ? Object.assign({}, base.trigger_id ? {trigger_id: base.trigger_id} : {}, {body: base}) : base; };
+const hourName = h => (h === 0 ? 'midnight' : h === 12 ? 'noon' : (h % 12) + (h < 12 ? ' AM' : ' PM'));
+const cronOf = hours => 'CRON_TZ=' + TZ + ' 0 ' + hours.join(',') + ' * * *';
+const listHours = hs => hs.length < 3 ? hs.map(hourName).join(' and ') : hs.slice(0, -1).map(hourName).join(', ') + ' and ' + hourName(hs[hs.length - 1]);
+let sched = {hours: [7, 12, 16]};   // db private/schedule: hours, trigger_id, ready (Claude sets ready once it adds the repository and connectors)
+let draftHours = sched.hours.slice();
+function showTimes(msg, cls) { $('timesState').textContent = msg; $('timesBox').className = 'notice' + (cls === 'err' ? ' warn' : '') + (msg ? '' : ' hidden'); }
+function renderTimes() {
+  $('tzName').textContent = TZ_LABEL;
+  const body = $('timesBody'); body.textContent = '';
+  draftHours.forEach((h, i) => {
+    const row = document.createElement('div'); row.className = 'bar'; row.style.marginBottom = '8px';
+    const sel = document.createElement('select'); sel.setAttribute('aria-label', 'Search time ' + (i + 1));
+    for (let x = 0; x < 24; x++) { const o = document.createElement('option'); o.value = x; o.textContent = hourName(x); if (x === h) o.selected = true; sel.appendChild(o); }
+    sel.addEventListener('change', () => { draftHours[i] = +sel.value; });
+    const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'ghost small'; rm.textContent = 'Remove';
+    rm.setAttribute('aria-label', 'Remove ' + hourName(h));
+    rm.addEventListener('click', () => { draftHours.splice(i, 1); renderTimes(); });
+    row.append(sel, ' ', rm); body.appendChild(row);
+  });
+  if (!draftHours.length) { const p = document.createElement('p'); p.className = 'empty'; p.textContent = 'No scheduled searches. Run a search now still works.'; body.appendChild(p); }
+  $('timeAdd').disabled = draftHours.length >= MAX_TIMES;
+  $('timesSave').disabled = !mcp || busyTimes;
+  if (!mcp) showTimes('This view cannot change search times. Open the page in Claude with the Claude Code Remote connector.', 'err');
+  else if (sched.trigger_id && !sched.ready) showTimes('Almost ready. The search task is made, and Claude adds the repository and connectors to it once from the home PC. Ask Claude to finish setting up search times. Until then the 7 AM, noon and 4 PM searches go on as before.', 'err');
+  else if (!sched.trigger_id) showTimes('Searches now run at 7 AM, noon and 4 PM. Save once to move them here, where you can change them.');
+  else showTimes(sched.hours.length ? 'Searches run at ' + listHours(sched.hours) + ', ' + TZ_LABEL + '.' : 'No scheduled searches.');
+}
+async function loadTimes() {
+  try { const t = await db.doc('private/schedule').get(); if (t.exists) { const d = t.data() || {}; sched = Object.assign({}, d, {hours: Array.isArray(d.hours) ? d.hours.filter(h => Number.isInteger(h) && h >= 0 && h < 24) : [7, 12, 16]}); } } catch (e) { /* defaults */ }
+  draftHours = sched.hours.slice(); renderTimes();
+}
+let busyTimes = false;
+async function saveTimes() {
+  if (!mcp || busyTimes) return;
+  const hours = [...new Set(draftHours)].sort((a, b) => a - b);
+  if (hours.length > MAX_TIMES) { showTimes('Up to ' + MAX_TIMES + ' times a day.', 'err'); return; }
+  busyTimes = true; renderTimes(); showTimes('Saving…');
+  const save = () => db ? db.doc('private/schedule').set(sched) : Promise.resolve();
+  try {
+    if (db) { try { const t = await db.doc('private/schedule').get(); if (t.exists) sched = Object.assign({}, t.data(), {hours: sched.hours}); } catch (e) { /* keep what we have */ } }
+    const us = await remoteSchema('update_trigger');
+    if (!sched.trigger_id) {   // the page's own search task, off until Claude gives it the repository and connectors
+      const sch = await remoteSchema('create_trigger'); const props = sch.properties || {};
+      const base = {name: SCHED_NAME, prompt: SCHED_PROMPT + '\n\n' + queueBlock(), run_once_at: new Date(Date.now() + 3e10).toISOString()};
+      if ('create_new_session_on_fire' in props) base.create_new_session_on_fire = true;
+      if ('environment_id' in props) base.environment_id = ENV;
+      const r = await mcp.callTool(REMOTE, 'create_trigger', remoteFill(sch, base));
+      const m = JSON.stringify(r || {}).match(/trig_[A-Za-z0-9]+/);
+      if (!m) throw {code: 'no_id', message: JSON.stringify(r || {}).slice(0, 1500)};
+      await mcp.callTool(REMOTE, 'update_trigger', remoteFill(us, {trigger_id: m[0], enabled: false}));
+      sched = {trigger_id: m[0], ready: false, hours, madeAt: new Date().toISOString()};
+    } else if (sched.ready) {
+      await mcp.callTool(REMOTE, 'update_trigger', remoteFill(us, hours.length ? {trigger_id: sched.trigger_id, cron_expression: cronOf(hours), enabled: true, prompt: SCHED_PROMPT + '\n\n' + queueBlock()} : {trigger_id: sched.trigger_id, enabled: false}));
+      sched.hours = hours; sched.savedAt = new Date().toISOString();
+    } else sched.hours = hours;   // kept for Claude's setup, which applies them
+    await save();
+    draftHours = sched.hours.slice();
+  } catch (e) {
+    showTimes('Search times could not be saved' + (e && e.code === 'server_not_connected' ? '. Add the Claude Code Remote connector.' : '. Try again in a minute.'), 'err');
+    if (db) db.doc('private/diag').set({step: 'times', error: String((e && e.code) || ''), message: String((e && e.message) || '').slice(0, 2000), at: new Date().toISOString()}).catch(() => {});
+    busyTimes = false; $('timesSave').disabled = !mcp; return;
+  }
+  busyTimes = false; renderTimes();
+}
+$('timeAdd').addEventListener('click', () => { if (draftHours.length >= MAX_TIMES) return; const free = [...Array(24).keys()].find(h => h >= 8 && !draftHours.includes(h)); draftHours.push(free === undefined ? [...Array(24).keys()].find(h => !draftHours.includes(h)) : free); renderTimes(); });
+$('timesSave').addEventListener('click', saveTimes);
 let runNow = {};
 function showRun(msg, cls) { $('runState').textContent = msg; $('runBox').className = 'notice' + (cls === 'err' ? ' warn' : '') + (msg ? '' : ' hidden'); }
 function renderRun() {
@@ -691,7 +782,7 @@ async function startRun() {
     }
     if (!runNow.ready) { renderRun(); return; }
     const when = new Date(Date.now() + 75e3).toISOString();   // only the time and switch: the repository and connectors Claude added stay as they are
-    await mcp.callTool(REMOTE, 'update_trigger', fill(await schema('update_trigger'), {trigger_id: runNow.trigger_id, run_once_at: when, enabled: true}));
+    await mcp.callTool(REMOTE, 'update_trigger', fill(await schema('update_trigger'), {trigger_id: runNow.trigger_id, run_once_at: when, enabled: true, prompt: RUN_PROMPT + '\n\n' + queueBlock()}));
     runNow.requestedAt = new Date().toISOString(); renderRun(); await save();
   } catch (e) {
     showRun('The search could not be started' + (e && e.code === 'server_not_connected' ? '. Add the Claude Code Remote connector.' : '. Try again in a minute; the next scheduled search runs either way.'), 'err');
@@ -1741,8 +1832,8 @@ renderDocs();
   try { db = await claude.use('db'); } catch (err) { db = null; }
   try { mcp = await claude.use('mcp'); } catch (err) { mcp = null; }
   try { downloads = await claude.use('downloads'); } catch (err) { downloads = null; }
-  if (db) { loadDocs(); loadRecent(); loadBase(); await loadQueue(); loadRun(); }
-  else { renderRun(); $('docState').textContent = 'Sign in to load your saved documents.'; $('docState').className = 'err'; $('profileBox').open = true; }
+  if (db) { loadDocs(); loadRecent(); loadBase(); await loadRun(); await loadTimes(); await loadQueue(); }
+  else { renderRun(); renderTimes(); $('docState').textContent = 'Sign in to load your saved documents.'; $('docState').className = 'err'; $('profileBox').open = true; }
   ready();
   if (/^#t-/.test(location.hash || '')) openTracked(); else loadSheet();
 })();

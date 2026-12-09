@@ -28,6 +28,16 @@ def cells(col, first, values):
                       "rows": {str(first + i): [v] for i, v in enumerate(values)}}}
 
 
+class RunSlot(unittest.TestCase):
+    def test_run_now_label_keeps_the_time(self):
+        P = SB.jf.pipeline
+        t = dt.datetime(2026, 12, 8, 18, 12, tzinfo=P.LOCAL_TZ)
+        self.assertEqual(P.run_slot(t), "18:00")
+        self.assertEqual(P.run_slot(t, "Run now"), "Run now 18:12")
+        self.assertEqual(T.found_at({"found": "2026-12-08", "slot": "Run now 18:12"}), t)
+        self.assertEqual(T.found_at({"found": "2026-12-08", "slot": "07:00"}).hour, 7)
+
+
 class Statuses(unittest.TestCase):
     def setUp(self):
         SB.reset()

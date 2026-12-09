@@ -52,9 +52,12 @@ stopping. A lock older than 90 minutes is treated as left by a run that stopped.
    Never change or run that task: the page keeps it current. Skip this step
    when no task has that name. If it cannot
    be read, skip this step: the page keeps its queue and the next run gets it.
-   A Run now search skips this step: its task was made by the page, so every
-   Claude Code Remote call waits for the owner's approval.
-1. `python -m jobfinder fetch` (add `--lookback-hours N` only if asked).
+   A search task the workbench made (its search times, or Run now) carries the
+   queue at the end of its own prompt: write that `<<<JOBFINDER_INBOX` block to
+   `out/inbox.txt` and run `inbox`, with no Claude Code Remote call, since in
+   such a task every one waits for the owner's approval.
+1. `python -m jobfinder fetch` (add `--lookback-hours N` only if asked; a Run now
+   search adds `--slot "Run now"`, so Run Slot reads `Run now 18:12`).
    It can take 10 to 15 minutes. Run it in the background with a tool timeout
    of at least 60 minutes; a 10 minute timeout kills it before it writes output.
    Do not end your turn while it runs: in a scheduled run, ending the turn ends

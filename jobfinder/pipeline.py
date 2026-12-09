@@ -32,8 +32,10 @@ def now_local() -> dt.datetime:
     return dt.datetime.now(LOCAL_TZ)
 
 
-def run_slot(t: dt.datetime) -> str:
-    return t.strftime("%H:00")
+def run_slot(t: dt.datetime, label: str = "") -> str:
+    """The hour a scheduled run started, or a label with the minute it started,
+    such as "Run now 18:12" (found_at reads the time from either)."""
+    return f"{label} {t.strftime('%H:%M')}" if label else t.strftime("%H:00")
 
 
 def _aware(t: dt.datetime) -> dt.datetime:
@@ -131,7 +133,7 @@ def _fetch_one(co: dict, terms: list[str], since_days: float, log=print):
         return co, [], f"{co['name']} ({co['ats']}): {type(e).__name__}: {e}"
 
 
-def fetch(profile: Profile, lookback_hours: float | None = None, log=print) -> dict:
+def fetch(profile: Profile, lookback_hours: float | None = None, log=print, slot: str = "") -> dict:
     f = profile.filters
     terms = f["search"]["terms"]
     companies = [c for c in profile.companies if c.get("enabled", True) and c.get("ats") in FETCHERS]
@@ -362,7 +364,7 @@ def fetch(profile: Profile, lookback_hours: float | None = None, log=print) -> d
     t = now_local()
     result = {
         "run_at": t.isoformat(timespec="seconds"),
-        "run_slot": run_slot(t),
+        "run_slot": run_slot(t, slot.strip()),
         "since": since.isoformat(timespec="minutes"),
         "profile": profile.name,
         "stats": stats,

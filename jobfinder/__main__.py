@@ -1,6 +1,6 @@
 """Command line entry point.
 
-  python -m jobfinder fetch [--lookback-hours N]   find new postings -> out/candidates.json
+  python -m jobfinder fetch [--lookback-hours N] [--slot 'Run now']   find new postings -> out/candidates.json
   python -m jobfinder context                      write out/evaluator_context.md (plan mode)
   python -m jobfinder evaluate                     API mode only -> out/evaluations.json
   python -m jobfinder record                       merge evaluations into data/roles.csv
@@ -262,6 +262,7 @@ def main(argv=None) -> int:
     for name in ("fetch", "run"):
         sp = sub.add_parser(name)
         sp.add_argument("--lookback-hours", type=float)
+        sp.add_argument("--slot", default="", help="label for Run Slot, e.g. 'Run now' (the time is added)")
     sub.add_parser("context")
     sub.add_parser("workday", help="read Workday companies into data/workday_cache.json (run on a home PC)")
     bp = sub.add_parser("batch")
@@ -361,7 +362,7 @@ def main(argv=None) -> int:
     if args.cmd in ("fetch", "run"):
         import shutil
         shutil.rmtree(OUT / "evals", ignore_errors=True)   # last run's batch scores
-        run = fetch(profile, args.lookback_hours)
+        run = fetch(profile, args.lookback_hours, slot=args.slot)
         if args.cmd == "fetch":
             return 0
         if not run["candidates"]:

@@ -152,6 +152,9 @@ and runs that failed whenever the computer went to sleep.
 - **Run a search now.** One click starts the same search the schedule runs,
   about a minute later. Only one search runs at a
   time: a search that finds another running stops and says so.
+- **Search times.** Pick the hours searches run each day, up to 10, on the
+  workbench: add, change or remove a time and save. Each search takes
+  the workbench's queue with it.
 
 ### Reuse
 - **Everything personal lives in one profile folder.** A new job seeker copies the
@@ -248,13 +251,13 @@ of `companies.toml`. Without a Sheet, `data/roles.csv` is the tracker and
 ## Status
 - [x] ATS fetchers, filters, dedup, local tracker
 - [x] Shared rubric and output schema; plan and API evaluator modes
-- [x] Scheduled cloud runs (several a day, plan mode)
+- [x] Scheduled cloud runs (Opus 5.5, plan mode), at hours set on the workbench
 - [x] Cloud tracker (Claude Sheet) and live dashboard with a sortable grid
 - [x] 950+ companies across health tech, payers, life sciences, payments and SaaS
 - [x] Per company lookback windows; first search takes every open role
 - [x] Pay midpoint and IC step down scoring rules
 - [x] Skip roles already applied to; skip aggregators
-- [x] LinkedIn safety net (built, now off because LinkedIn refuses automated searches; see Backlog 3)
+- [x] LinkedIn safety net (built, now off because LinkedIn refuses automated searches; see Backlog 2)
 - [x] Companies tab in the tracker decides who is searched (add, uncheck, delete,
   feed lookup, Readable column, turned off after 5 failed searches in a row)
 - [x] Pay override for product titles without a seniority word
@@ -263,7 +266,7 @@ of `companies.toml`. Without a Sheet, `data/roles.csv` is the tracker and
   still New 72 hours after they were found are marked Ignored and hidden on the
   dashboard
 - [x] Companies section on the dashboard (favorites first, filter and find)
-- [ ] Settings editable from the tracker (filters, run times)
+- [ ] Settings editable from the tracker (filters)
 - [x] Job Search Workbench, named Evaluate a Posting until Dec 8 (paste a posting, check for duplicates, queue the
   role and any new company for the next run)
 - [x] View profile documents on the workbench (open any saved document and
@@ -308,8 +311,10 @@ of `companies.toml`. Without a Sheet, `data/roles.csv` is the tracker and
   and names the tracker to delete)
 - [x] The public export's check for personal details covers every profile, and
   refuses to run if a profile has not listed its own
-- [x] Run a search now from the workbench: a search starts about a minute later;
-  the queue still goes with the next scheduled run
+- [x] Run a search now from the workbench: a search starts about a minute later
+  and takes the queue with it; its Run history row and roles say Run now
+- [x] Search times set on the workbench: whole hours, up to 10 a day; each scheduled search takes the queue in its own task, so no step waits
+  for an approval
 - [x] One search at a time: each search takes a lock first, and a search that
   finds one running stops and says so; its companies catch up next run
 
@@ -327,23 +332,17 @@ Planned improvements, roughly in order. Runs still never apply to jobs or contac
      reach the next run, as they do for the main profile.
    - **A company list per profile.** Later. For now every profile searches the
      main Companies tab.
-2. **Run times set by the job seeker.** Add, remove and change the times searches
-   run, up to 10 a day.
-3. **LinkedIn and Indeed.** Possible future sources, tracked here. Both refuse
+2. **LinkedIn and Indeed.** Possible future sources, tracked here. Both refuse
    automated searches today, so they come in only through access the sites
    allow, such as an official partner program.
 
-4. **Label Run now searches.** A Run now search takes its time slot from the
-   clock, so its Run history row and its roles show a time such as 18:00. Show
-   "Run now" there instead.
-
 Optional, to make the Workday refresh faster or lighter if it still runs long:
 
-5. **Workday on its own schedule.** The home PC's refresh runs on its own clock
+3. **Workday on its own schedule.** The home PC's refresh runs on its own clock
    instead of just before each search. Searches take whatever the cache holds;
    each company keeps its own window, so a company read after a search is
    caught up by the next one.
-6. **Several Workday servers at once.** Companies sit on different Workday
+4. **Several Workday servers at once.** Companies sit on different Workday
    servers; read one company at a time per server, a few servers in parallel,
    with the same gentle pace on each.
 

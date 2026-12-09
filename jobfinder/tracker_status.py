@@ -103,7 +103,7 @@ def found_at(r: dict) -> dt.datetime | None:
     except ValueError:
         return None
     hh, mm = 0, 0
-    m = re.match(r"(\d{1,2}):(\d{2})", r.get("slot", ""))
+    m = re.search(r"(\d{1,2}):(\d{2})", r.get("slot", ""))
     if m:
         hh, mm = int(m.group(1)), int(m.group(2))
     return dt.datetime(d.year, d.month, d.day, hh, mm, tzinfo=LOCAL_TZ)

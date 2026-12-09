@@ -269,6 +269,7 @@ class EvaluatePage(unittest.TestCase):
         self.assertEqual(made[0]["args"]["name"], "Job finder run now")
         self.assertIn("config/search_run.md", made[0]["args"]["prompt"])
         self.assertIn('"Run now"', made[0]["args"]["prompt"])
+        self.assertIn("<<<JOBFINDER_INBOX", out["tools1"][-1]["args"]["prompt"], "Run now takes the queue in its prompt")
         self.assertEqual(made[1]["args"], {"trigger_id": "trig_TEST0001", "enabled": False}, "made disabled, so it never runs unfinished")
         last = out["tools1"][-1]
         self.assertEqual(last["tool"], "update_trigger")
@@ -279,6 +280,44 @@ class EvaluatePage(unittest.TestCase):
         self.assertTrue(30 < ahead < 180, ahead)
         self.assertIn("20 to 40 minutes", out["asked"])
         self.assertTrue(out["boxShown"], "the confirmation is a visible notice")
+
+    def test_search_times_make_the_page_own_schedule(self):
+        js = r"""
+        await T.until(() => T.text('#trkState').startsWith('Tracker read'), 'tracker read');
+        const all = q => Array.from(document.querySelectorAll(q));
+        T.out.first = T.text('#timesState');
+        T.out.rows0 = all('#timesBody select').map(s => s.value);
+        T.$('#timeAdd').click();
+        T.$('#timesSave').click();
+        await T.until(() => T.text('#timesState').includes('Almost ready'), 'task made');
+        T.out.made = __calls.tools.filter(c => c.server !== 'Claude Docs');
+        store.schedule.ready = true;   // Claude adds the repository and connectors once
+        const sels = all('#timesBody select'); sels[1].value = '9'; sels[1].dispatchEvent(new Event('change'));
+        all('#timesBody button')[0].click();   // remove 7 AM
+        T.$('#timesSave').click();
+        await T.until(() => T.text('#timesState').startsWith('Searches run at'), 'saved');
+        T.out.saved = T.text('#timesState'); T.out.tz = T.text('#tzName');
+        T.out.last = __calls.tools.filter(c => c.server !== 'Claude Docs').slice(-1)[0];
+        T.out.store = store.schedule;
+        for (let i = 0; i < 12; i++) T.$('#timeAdd').click();
+        T.out.capped = all('#timesBody select').length; T.out.addOff = T.$('#timeAdd').disabled;
+        """
+        out = run_page(self, pages.evaluate_page(pages.fake_state()), js)
+        self.assertIn("7 AM, noon and 4 PM", out["first"])
+        self.assertEqual(out["rows0"], ["7", "12", "16"])
+        made = out["made"]
+        self.assertEqual([c["tool"] for c in made], ["create_trigger", "update_trigger"])
+        self.assertEqual(made[0]["args"]["name"], "Job finder searches")
+        self.assertIn("<<<JOBFINDER_INBOX", made[0]["args"]["prompt"])
+        self.assertEqual(made[1]["args"], {"trigger_id": "trig_TEST0001", "enabled": False})
+        last = out["last"]["args"]
+        self.assertRegex(last["cron_expression"], r"^CRON_TZ=\S+ 0 9,12,16 \* \* \*$")
+        self.assertTrue(last["enabled"])
+        self.assertIn("config/search_run.md", last["prompt"])
+        self.assertEqual(out["store"]["hours"], [9, 12, 16])
+        self.assertEqual(out["saved"], "Searches run at 9 AM, noon and 4 PM, " + out["tz"] + ".")
+        self.assertEqual(out["capped"], 10)
+        self.assertTrue(out["addOff"])
 
     def test_duplicate_check_then_a_fresh_evaluation(self):
         ev = dict(pages.evaluation("Brightledger", "Director of Product, Lending", "apply_with_conditions"),
