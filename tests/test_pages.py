@@ -549,7 +549,7 @@ class EvaluatePage(unittest.TestCase):
         row[7], row[11], row[17] = "Leads payouts teams.", "Remote (US)", "https://example.com/jobs/nw"
         js = r"""
         await T.until(() => T.text('#trkState').startsWith('Tracker read'), 'tracker read');
-        // A company name that holds the tracked one is the same company (Cardinal Health, Dec 8)
+        // A company name that holds the tracked one is the same company (Dec 8)
         T.set('#company', 'Northwind Pay (Money Movement Group)', 'input'); T.set('#title', 'Director of Product, Money Movement', 'input');
         T.set('#posting', 'Same posting again. '.repeat(20), 'input'); T.$('#form').requestSubmit();
         await T.until(() => !T.$('#dup').classList.contains('hidden'), 'duplicate notice');

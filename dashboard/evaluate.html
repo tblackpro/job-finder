@@ -609,7 +609,7 @@ async function loadSheet() {
   }
 }
 // Same company when the names match, or one holds the other as whole words
-// ("Cardinal Health (Sonexus Access and Patient Support)" is Cardinal Health, Dec 8, 2026)
+// ("Acme Health (Patient Support Services)" is Acme Health, Dec 8, 2026)
 const sameCo = (a, b) => a === b || (Math.min(a.length, b.length) >= 3 && ((' ' + a + ' ').includes(' ' + b + ' ') || (' ' + b + ' ').includes(' ' + a + ' ')));
 const keyMatch = (k, co, ti) => { const [kc, kt] = String(k).split('|'); return kt === norm(ti) && sameCo(kc, norm(co)); };
 function findRole(co, ti) {
@@ -996,7 +996,7 @@ async function evaluate(e) {
     const px = ev.posting || {};
     const named = v => (v && !NO_NAME.test(String(v).trim()) ? String(v).trim() : '');
     const title0 = typed.title || px.title || ev.title || '';
-    // A company that only repeats the title is a misread (Dec 6, "Product Manager, Core Discovery" at Netflix).
+    // A company that only repeats the title is a misread (Dec 6: a role queued with its title as the company).
     const notTitle = v => (v && v.toLowerCase() !== title0.trim().toLowerCase() ? v : '');
     const meta = {company: notTitle(named(typed.company)) || notTitle(named(px.company)) || notTitle(named(ev.company)), title: title0,
                   url: typed.url, location: px.location || '', at: today()};
