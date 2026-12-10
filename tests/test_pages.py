@@ -44,6 +44,9 @@ class Dashboard(unittest.TestCase):
         const titles = () => rows().map(r => r.cells[0].textContent.trim());
         await T.until(() => rows().length, 'roles');
         T.out.lede = T.text('[data-draw="lede"]');
+        T.out.period = T.$('#jd-period').value;
+        // The fictional roles carry fixed dates, so count them over all time
+        T.set('#jd-period', 'all');
         T.out.tiles = ['tracked', 'apply', 'referral', 'active'].map(k => T.text(`[data-draw="${k}"]`));
         T.out.rows = rows().length; T.out.range = T.text('#jd-range');
         T.out.first = titles()[0];
@@ -87,6 +90,7 @@ class Dashboard(unittest.TestCase):
             self.skipTest("no Edge or Chrome found")
 
     def test_headline(self):
+        self.assertEqual(self.out["period"], "7", "the counts open on the last 7 days")
         self.assertEqual(self.out["tiles"], ["10", "6", "2", "4"])
         self.assertIn("10 roles scored so far, 6 worth applying", self.out["lede"])
         self.assertIn("Dec 7, 12:10 PM", self.out["lede"])
@@ -198,6 +202,100 @@ class DashboardPaging(unittest.TestCase):
         self.assertEqual(out["p3"][0], 10)
         self.assertTrue(out["p3"][2])
         self.assertEqual(out["all"][0], 60)
+
+
+class DashboardPeriod(unittest.TestCase):
+    def test_counts_by_period_with_the_roles_archive(self):
+        """The four counts cover roles found in the period picked, archived roles included, each role once."""
+        def R(days, rec, st, key):
+            return {"Date Found": pages.ago(days), "Company": "Northwind Pay", "Title": "Director of Product " + key,
+                    "Location": "Remote (US)", "Overall": 7, "Recommendation": rec, "Status": st, "Dedup Key": key}
+        data = pages.dash_data()
+        data["roles"] = [R(0, "Apply", "New", "a"), R(5, "Referral only", "Applied", "b"),
+                         R(20, "Apply with conditions", "Interviewing", "c"), R(50, "Apply", "Applied", "d")]
+        data["archive"] = [R(40, "Skip", "Passed", "e"), R(90, "Apply", "Ignored", "f"),
+                           R(5, "Referral only", "Applied", "b")]   # moved while still on Roles: counted once
+        js = r"""
+        const tiles = () => ['tracked', 'apply', 'referral', 'active'].map(k => +T.text(`[data-draw="${k}"]`));
+        await T.until(() => T.text('[data-draw="tracked"]') !== '—', 'counts');
+        T.out.d7 = tiles(); T.out.note7 = T.text('[data-draw="periodNote"]'); T.out.customHidden = T.$('#jd-period-custom').hidden;
+        T.set('#jd-period', '30'); T.out.d30 = tiles();
+        T.set('#jd-period', '60'); T.out.d60 = tiles();
+        T.set('#jd-period', 'all'); T.out.all = tiles(); T.out.noteAll = T.text('[data-draw="periodNote"]');
+        T.set('#jd-period', 'custom'); T.out.customShown = !T.$('#jd-period-custom').hidden;
+        T.set('#jd-pfrom', '""" + pages.ago(15) + r"""'); T.set('#jd-pto', '""" + pages.ago(45) + r"""');
+        T.out.custom = tiles();
+        T.out.lede = T.text('[data-draw="lede"]');
+        T.out.calc = dash.data('summary').data.map(r => [r.Period, r.tracked, r.apply, r.referral, r.active]);
+        T.out.mark = T.$('[data-draw="tracked"]').getAttribute('data-source');
+        """
+        out = run_page(self, pages.dashboard(data), js)
+        self.assertEqual(out["calc"], [["all", 6, 4, 1, 3], ["60", 5, 3, 1, 3], ["30", 3, 2, 1, 2], ["7", 2, 1, 1, 1]],
+                         "the calc readers can check agrees with the tiles")
+        self.assertEqual(out["mark"], "roles", "dates picked by hand are marked with the roles, not a calc row")
+        self.assertEqual(out["d7"], [2, 1, 1, 1])
+        self.assertIn("to today", out["note7"])
+        self.assertTrue(out["customHidden"])
+        self.assertEqual(out["d30"], [3, 2, 1, 2])
+        self.assertEqual(out["d60"], [5, 3, 1, 3])
+        self.assertEqual(out["all"], [6, 4, 1, 3])
+        self.assertEqual(out["noteAll"], "Every role since the search began.")
+        self.assertTrue(out["customShown"])
+        self.assertEqual(out["custom"], [2, 1, 0, 1], "dates given in either order")
+        self.assertIn("6 roles scored so far, 4 worth applying", out["lede"], "the lede speaks for all time")
+
+
+class DashboardFunnel(unittest.TestCase):
+    def test_found_applied_interviewed_offer_by_period(self):
+        """A role counts at every stage it reached: Status now, or the Status History tab."""
+        def R(days, st, key):
+            return {"Date Found": pages.ago(days), "Company": "Northwind Pay", "Title": "Director " + key,
+                    "Location": "Remote (US)", "Overall": 7, "Recommendation": "Apply", "Status": st, "Dedup Key": key}
+        data = pages.dash_data()
+        data["roles"] = [R(1, "New", "r1"), R(2, "Applied", "r2"), R(3, "Rejected", "r3"),
+                         R(10, "Offer", "r4"), R(20, "Passed", "r5")]
+        data["archive"] = [R(40, "Rejected", "r6")]                 # no history: applied, not interviewed
+        data["stages"] = [{"Dedup Key": "'r3", "Applied": {"date": pages.ago(3)}, "Interviewing": {"date": pages.ago(2)},
+                           "Rejected": {"date": pages.ago(1)}}]   # interviewed, then rejected
+        js = r"""
+        const legend = () => T.$$('[data-draw="funnel"] .jd-legend-item').map(i => [i.textContent.replace(/ \d+$/, ''), +i.querySelector('.jd-legend-n').textContent]);
+        await T.until(() => T.$$('[data-draw="funnel"] path.jd-line').length, 'funnel');
+        T.out.d7 = legend(); T.out.lines = T.$$('[data-draw="funnel"] path.jd-line').length;
+        T.out.dots = T.$$('[data-draw="funnel"] circle.jd-dot').length;
+        T.out.ends = T.$$('[data-draw="funnel"] text.jd-end').map(t => t.textContent);
+        T.out.mark = T.$('[data-draw="funnel"] .jd-legend-n').getAttribute('data-where');
+        T.set('#jd-period', '30'); T.out.d30 = legend(); T.out.dots30 = T.$$('[data-draw="funnel"] circle.jd-dot').length;
+        T.set('#jd-period', 'all'); T.out.all = legend();
+        T.out.calc = dash.data('funnel').data.filter(r => r.Period === 'all').map(r => [r.Stage, r.Roles]);
+        // Hover at the right edge: the last day's numbers, drawn by the funnelTip drawing
+        T.set('#jd-period', '7');
+        const rect = [...T.$$('[data-draw="funnel"] svg rect')].pop(), box = rect.getBoundingClientRect();
+        rect.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: box.right - 1, clientY: box.top + 20 }));
+        T.out.tip = T.$$('[data-draw="funnelTip"] .jd-tip > div').map(d => d.textContent);
+        T.out.cross = T.$$('[data-draw="funnelTip"] .jd-cross').length;
+        rect.dispatchEvent(new MouseEvent('mouseleave'));
+        T.out.tipGone = T.$$('[data-draw="funnelTip"] .jd-tip').length;
+        // By the date of each step: stages land on the day they were first seen (today when only Status shows them)
+        T.set('#jd-funnel-by', 'action'); T.out.act7 = legend();
+        T.out.actMark = T.$$('[data-draw="funnel"] .jd-legend-n')[1].getAttribute('data-source');
+        """
+        out = run_page(self, pages.dashboard(data), js)
+        self.assertEqual(out["d7"], [["Found", 3], ["Applied", 2], ["Interviewed", 1], ["Offer", 0]])
+        self.assertEqual(out["lines"], 4)
+        self.assertEqual(out["dots"], 4 * 7, "a point a day for 7 days, on every line")
+        self.assertEqual(out["ends"][0], "Found")
+        self.assertEqual(sorted(out["ends"][1:]), ["Applied", "Interviewed", "Offer"])
+        self.assertEqual(out["mark"], "Period=7&Stage=Found")
+        self.assertEqual(out["d30"], [["Found", 5], ["Applied", 3], ["Interviewed", 2], ["Offer", 1]])
+        self.assertEqual(out["dots30"], 0, "30 points a line: lines only")
+        self.assertEqual(out["all"], [["Found", 6], ["Applied", 4], ["Interviewed", 2], ["Offer", 1]])
+        self.assertEqual(out["calc"], [["Found", 6], ["Applied", 4], ["Interviewed", 2], ["Offer", 1]])
+        self.assertEqual(len(out["tip"]), 5, out["tip"])
+        self.assertEqual(out["tip"][1:], ["Found 0", "Applied 0", "Interviewed 0", "Offer 0"])   # today: nothing found yet
+        self.assertEqual(out["cross"], 1)
+        self.assertEqual(out["tipGone"], 0)
+        self.assertEqual(out["act7"], [["Found", 3], ["Applied", 4], ["Interviewed", 2], ["Offer", 1]])
+        self.assertEqual(out["actMark"], "stages")
 
 
 POSTING = ("Northwind Pay is hiring a Director of Product to lead the money movement team. You will own payouts, "

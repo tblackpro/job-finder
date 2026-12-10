@@ -21,6 +21,11 @@ non_us_markers = [
   "poland", "romania", "brazil", "mexico", "argentina", "colombia", "philippines",
   "singapore", "australia", "sydney", "japan", "tokyo", "israel", "tel aviv",
   "emea", "apac", "latam", "europe", "toronto", "vancouver", "montreal",
+  # Added Dec 10, 2026: remote roles tied to Canada named only by province,
+  # city or currency. Not "ottawa" (Ottawa, KS) or "new brunswick" (NJ).
+  "ontario", "british columbia", "alberta", "manitoba", "saskatchewan",
+  "nova scotia", "mississauga", "calgary", "edmonton", "winnipeg", "kitchener",
+  ", on", ", bc", ", ab", "cad",
 ]
 
 [salary]

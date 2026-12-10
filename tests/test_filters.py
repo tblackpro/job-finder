@@ -115,6 +115,16 @@ class LocationFilter(unittest.TestCase):
         self.assertEqual(self.check("Remote - Canada", False)[1], "outside US")
         self.assertEqual(self.check("Austin, TX", False)[1], "onsite or hybrid outside commute area")
 
+    def test_canada_named_by_province_city_or_currency_fails(self):
+        for loc in ("Remote, Ontario", "Remote - Mississauga, Ontario", "Remote (CAD)",
+                    "Calgary, AB (Remote)", "Remote - British Columbia", "Kitchener, ON - Remote"):
+            self.assertEqual(self.check(loc, False, remote=True)[1], "outside US", loc)
+
+    def test_canada_words_do_not_catch_us_places(self):
+        self.check("Remote, Ottawa, KS", True, remote=True)
+        self.check("Remote - New Brunswick, NJ", True, remote=True)
+        self.check("Remote; Toronto, Canada; United States", True, remote=True)
+
     def test_india_does_not_match_indiana(self):
         self.check("Remote, Indianapolis, Indiana", True)
 
@@ -155,6 +165,17 @@ class History(unittest.TestCase):
         p = P("Director, Product", company="Northbeam Payments")
         self.assertIsNotNone(F.history_flags(p, self.HIST))
         self.assertIn("already_applied_company", p.flags)
+
+    def test_level_words_alone_do_not_make_a_repeat(self):
+        """Dec 9, 2026: two roles were skipped as already applied on "Senior Director" alone."""
+        hist = [{"company": "Northbeam Payments", "title": "Senior Director, Product Strategy and Operations",
+                 "status": "applied", "date": "2026-11-30"}]
+        for title in ("Senior Director, Product Implementation", "Senior Director, Business Operations"):
+            p = P(title, company="Northbeam Payments")
+            self.assertIsNone(F.history_flags(p, hist), title)
+            self.assertIn("already_applied_company", p.flags)
+        for title in ("Sr. Director, Product Strategy & Operations", "Senior Director - Product Strategy and Operations (Remote)"):
+            self.assertIsNotNone(F.history_flags(P(title, company="Northbeam Payments"), hist), title)
 
     def test_other_role_at_same_company_only_flags(self):
         p = P("Head of Customer Success", company="Northbeam Payments")

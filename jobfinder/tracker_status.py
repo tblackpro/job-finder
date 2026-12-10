@@ -28,6 +28,15 @@ learned again.
 
 The writeback goes right after the read, before the run inserts new rows,
 so the row numbers it names are still right.
+
+Status history (Dec 9, 2026): each role in the snapshot keeps "seen", the date
+each status was first read for it, so a role interviewed and then rejected
+still counts as interviewed. Once a day range asks for the whole Status column
+(every role on the tab, not only the last RECENT_DAYS days), so a change on an
+older role is seen within a day. `statuses history` plans the Status History
+tab (HISTORY_SHEET) from it, one row per role that reached a worked status,
+which the dashboard reads for its funnel graph; `statuses history-written`
+records that it landed.
 """
 from __future__ import annotations
 
@@ -55,6 +64,13 @@ WORKED = {"Applying", "Applied", "Interviewing", "Offer", "Rejected", "Passed"}
 # Roles tab columns this reads (letters as in the Sheet)
 COLS = {"A": "status", "V": "key"}
 STATUS_COL = "A"
+# The Status History tab: one row per role that reached a worked status, with
+# the date each was first seen. Runs own the whole tab.
+HISTORY_SHEET = "Status History"
+HISTORY_STAGES = ["Applying", "Applied", "Interviewing", "Offer", "Rejected", "Passed"]
+HISTORY_HEADER = ["Dedup Key", "Company", "Title", "Date Found"] + HISTORY_STAGES
+HISTORY_PLAN = OUT / "status_history.json"
+HISTORY_PART = 400      # rows a writeCells, so one update stays near 4,000 cells
 
 
 def _load(path, default):
@@ -202,9 +218,18 @@ def key_ranges(rows: list[int]) -> list[str]:
 
 
 def plan_range(now: dt.datetime | None = None, log=print) -> int:
+    from .pipeline import now_local
+    now = now or now_local()
     n = max(1, recent_count(now))
     last = n + 1
     pred = predicted_order()
+    # Once a day the whole Status column, so a change on an older role reaches the history
+    if pred is not None and len(pred) > n and _load(SNAPSHOT, {}).get("full_read_on") != now.date().isoformat():
+        full = len(pred) + 1
+        _save(RANGE, {"rows": len(pred), "ranges": [f"A2:A{full}"], "predicted": pred, "full": True})
+        log(f"Read Roles A2:A{full} (every role's Status, as once a day for the status history), then run pull: "
+            "it names the few Dedup Keys to read")
+        return 0
     if pred is None:
         ranges = [f"A2:A{last}"] + key_parts(2, last)
         _save(RANGE, {"rows": n, "ranges": ranges, "predicted": None})
@@ -281,10 +306,13 @@ def pull(raw, now: dt.datetime | None = None, log=print) -> int:
         if r.get("status") == "New" and t and now - t >= dt.timedelta(hours=IGNORE_AFTER_HOURS):
             ignore.append(n)
     roles = dict(prev)                            # roles not read this time keep their last status
+    day = now.date().isoformat()
     for n, r in rows.items():
         status = "Ignored" if n in ignore else (r.get("status") or "New")
+        seen = dict(prev.get(r["key"], {}).get("seen") or {})
+        seen.setdefault(status, day)              # the first day each status was read
         roles[r["key"]] = {"status": status, "company": r.get("company", ""),
-                           "title": r.get("title", ""), "found": r.get("found", "")}
+                           "title": r.get("title", ""), "found": r.get("found", ""), "seen": seen}
     read_keys = {r["key"] for r in rows.values()}
     changed = sorted(k for k in read_keys if prev.get(k, {}).get("status") not in (None, roles[k]["status"]))
     window = [rows[n]["key"] for n in sorted(rows)]
@@ -292,6 +320,8 @@ def pull(raw, now: dt.datetime | None = None, log=print) -> int:
     below = [k for k in (pred or snap.get("order") or [])[len(window):] if k not in seen]
     snap.update({"read_at": now.isoformat(timespec="seconds"), "roles": roles,
                  "order": window + below, "pending": []})
+    if not below:                                 # every role on the tab was read
+        snap["full_read_on"] = day
     _save(SNAPSHOT, snap)
     (OUT / "status_keys.json").unlink(missing_ok=True)
 
@@ -359,3 +389,78 @@ def history_rows() -> list[dict]:
             out.append({"company": v["company"], "title": v["title"], "status": v["status"].lower(),
                         "date": v.get("found", "")[:7], "notes": "from the tracker Sheet"})
     return out
+
+
+def _history_rows(snap: dict) -> list[list]:
+    """Status History rows: roles that reached a worked status, newest found first."""
+    out = []
+    for k, v in (snap.get("roles") or {}).items():
+        seen = dict(v.get("seen") or {})
+        if v.get("status") in WORKED:            # a status read before history began counts from then
+            seen.setdefault(v["status"], (snap.get("read_at") or "")[:10])
+        if not any(seen.get(st) for st in HISTORY_STAGES):
+            continue
+        out.append([k, v.get("company", ""), v.get("title", ""), (v.get("found") or "")[:10] or None]
+                   + [seen.get(st) or None for st in HISTORY_STAGES])
+    out.sort(key=lambda r: (r[3] or "", r[0]), reverse=True)
+    return out
+
+
+def _text_cell(v):
+    """Text as text: a key, company or title that looks like a number or date stays as written."""
+    return None if v in (None, "") else "'" + str(v)
+
+
+def plan_history(log=print) -> int:
+    """Plan the Status History tab from the snapshot: out/status_history.json, or nothing to do."""
+    import hashlib
+    snap = _load(SNAPSHOT, {})
+    rows = _history_rows(snap)
+    body = [[_text_cell(r[0]), _text_cell(r[1]), _text_cell(r[2])] + r[3:] for r in rows]
+    digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()[:16]
+    last = snap.get("history_sheet") or {}
+    if last.get("hash") == digest:
+        HISTORY_PLAN.unlink(missing_ok=True)
+        log(f"Status History: no change ({len(rows)} roles)")
+        return 0
+    width = len(HISTORY_HEADER)
+    updates = []
+    for i in range(0, max(len(body), 1), HISTORY_PART):
+        part = body[i:i + HISTORY_PART]
+        edits = []
+        if i == 0:
+            edits.append({"kind": "writeCells", "sheet": HISTORY_SHEET, "topLeft": "A1", "rows": [HISTORY_HEADER]})
+        if part:
+            edits.append({"kind": "writeCells", "sheet": HISTORY_SHEET, "topLeft": f"A{i + 2}", "rows": part})
+        updates.append(edits)
+    old = int(last.get("rows") or 0)
+    for start in range(len(body), old, HISTORY_PART):      # rows the tab held past the new end
+        count = min(HISTORY_PART, old - start)
+        updates.append([{"kind": "writeCells", "sheet": HISTORY_SHEET, "topLeft": f"A{start + 2}",
+                         "rows": [[None] * width] * count}])
+    _save(HISTORY_PLAN, {
+        "sheet": HISTORY_SHEET, "rows": len(body), "hash": digest,
+        # Only when readSheets lists no Status History tab: send these first, as their own applyEdits
+        "setup_if_missing": [
+            {"kind": "addSheet", "name": HISTORY_SHEET},
+            {"kind": "setSheetSettings", "sheet": HISTORY_SHEET, "settings": {"lastFrozenRow": 1}},
+        ],
+        "updates": updates,
+    })
+    log(f"Status History: {len(rows)} roles to write ({len(updates)} applyEdits): if readSheets lists no "
+        f"{HISTORY_SHEET} tab, send setup_if_missing as one applyEdits; then each list in updates as one "
+        "applyEdits, in order; then run: python -m jobfinder statuses history-written")
+    return 0
+
+
+def history_written(log=print) -> int:
+    plan = _load(HISTORY_PLAN, None)
+    if not plan:
+        log(f"No {HISTORY_PLAN.name}")
+        return 1
+    snap = _load(SNAPSHOT, {})
+    snap["history_sheet"] = {"hash": plan["hash"], "rows": plan["rows"]}
+    _save(SNAPSHOT, snap)
+    HISTORY_PLAN.unlink()
+    log(f"Status History tab holds {plan['rows']} roles")
+    return 0

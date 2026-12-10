@@ -16,7 +16,10 @@ from .http import FetchError, get_json
 
 # Systems with a reader in sources.py
 SUPPORTED = {"greenhouse", "lever", "ashby", "smartrecruiters", "workday", "workable",
-             "icims", "rippling", "radancy", "avature"}
+             "icims", "rippling", "radancy", "avature",
+             # Dec 10, 2026 (jobfinder/sources_extra.py)
+             "oracle_cloud", "phenom", "successfactors", "eightfold", "taleo", "ultipro",
+             "jibe", "directemployers"}
 LABELS = {
     "greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby",
     "smartrecruiters": "SmartRecruiters", "workday": "Workday", "workable": "Workable",
@@ -24,7 +27,8 @@ LABELS = {
     "phenom": "Phenom", "taleo": "Taleo", "dayforce": "Dayforce", "oracle_cloud": "Oracle Cloud",
     "successfactors": "SuccessFactors", "ultipro": "UltiPro", "adp": "ADP",
     "paylocity": "Paylocity", "paycom": "Paycom", "bamboohr": "BambooHR",
-    "jobvite": "Jobvite", "eightfold": "Eightfold", "unknown": "Unknown",
+    "jobvite": "Jobvite", "eightfold": "Eightfold", "jibe": "iCIMS Jibe",
+    "directemployers": "DirectEmployers", "unknown": "Unknown",
 }
 # Board token systems: the Sheet's Board or Host column holds the token
 BOARD_ATS = {"greenhouse", "lever", "ashby", "smartrecruiters", "workable", "rippling"}
@@ -204,6 +208,12 @@ def _verify(co: dict, name: str) -> bool:
         return False
 
 
+def _no_reader(kind: str) -> str:
+    if kind in SUPPORTED:     # a reader exists, but its settings are more than a link gives
+        return f"Uses {LABELS[kind]}; its settings go in companies.toml (a Claude session)"
+    return f"Uses {LABELS[kind]}; no reader yet"
+
+
 def _looks_like_url(text: str) -> bool:
     return bool(re.match(r"^(https?://)?[a-z0-9-]+(\.[a-z0-9-]+)+(/|$)", text.strip().lower()))
 
@@ -228,12 +238,12 @@ def discover(name: str, ats_text, board_text, web: bool = False) -> dict:
         if hit and hit[1]:
             return found(hit[1], "from the link")
         if hit:
-            return dict(rec, readable="No", note=f"Uses {LABELS[hit[0]]}; no reader yet")
+            return dict(rec, readable="No", note=_no_reader(hit[0]))
     # 2. A named system and a board token
     if ats in BOARD_ATS and board and "/" not in board:
         return found({"ats": ats, "board": board}, "from the board name")
     if ats in LABELS and ats not in SUPPORTED and ats != "unknown":
-        return dict(rec, readable="No", note=f"Uses {LABELS[ats]}; no reader yet")
+        return dict(rec, readable="No", note=_no_reader(ats))
     # 3. The name on the public board APIs
     co = probe_name(name)
     if co:
@@ -246,7 +256,7 @@ def discover(name: str, ats_text, board_text, web: bool = False) -> dict:
         if hit and hit[1]:
             return found(hit[1], "on the careers page")
         if hit:
-            return dict(rec, readable="No", note=f"Uses {LABELS[hit[0]]}; no reader yet")
+            return dict(rec, readable="No", note=_no_reader(hit[0]))
         return dict(rec, readable="No", note="No supported job system found on the careers page")
     return dict(rec, readable="No",
                 note="No feed found from the name. Put the careers page link in Board or Host to check again")

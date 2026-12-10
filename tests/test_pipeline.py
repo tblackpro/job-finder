@@ -623,6 +623,27 @@ site = "Careers"
         self.assertIn("quiet, read again once a day: Quillstone", out)
         self.assertEqual(self.cache()["last_refresh"]["resting"], ["Quillstone"])
 
+    def test_starred_companies_are_read_first_every_refresh(self):
+        """Dec 9, 2026: a starred company is read each refresh, ahead of the queue,
+        even when quiet or when its last read is not yet used by a search."""
+        self.refresh()
+        self.edit_entries(
+            Quillstone={"last_match_at": self.ago(days=30), "fetched_at": self.ago(hours=1)},   # quiet, read recently
+            Ashgrove={"fetched_at": self.ago(hours=3)},
+            Birchway={"fetched_at": self.ago(hours=2)})
+        self.used()
+        SB.write_json("data/companies_sheet.json", {"rows": [
+            {"row": 2, "name": "Quillstone", "searched": True, "favorite": True},
+            {"row": 3, "name": "Ashgrove", "searched": True, "favorite": False},
+            {"row": 4, "name": "Birchway", "searched": True, "favorite": True}]})
+        self.calls = []
+        self.refresh()
+        self.assertEqual(self.calls, ["Birchway", "Quillstone", "Ashgrove"], "stars first, oldest first among them")
+        # Not used by a search yet: a starred company is read again, the others wait
+        self.calls = []
+        self.refresh()
+        self.assertEqual(sorted(self.calls), ["Birchway", "Quillstone"])
+
     def test_no_match_keeps_the_last_match_date_and_no_history_is_never_quiet(self):
         self.refresh()
         first = self.cache()["companies"]["Quillstone"]["last_match_at"]

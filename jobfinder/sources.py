@@ -492,8 +492,10 @@ def rippling_detail(p: Posting, co: dict | None = None) -> None:
 # Radancy (TalentBrew) career sites, often in front of Taleo. Its search
 # endpoint returns the result cards as HTML inside JSON; each job page carries a
 # schema.org JobPosting with the date, description and qualifications.
+# Some sites put a Save button before the title (Hackensack Meridian, Dec 10),
+# so anything but the card's end may come before the <h2>.
 _RADANCY_CARD = _re.compile(
-    r'<a href="(/job/[^"]+)" data-job-id="(\d+)"[^>]*>\s*(?:<div>\s*)?<h2>(.*?)</h2>.*?'
+    r'<a href="(/job/[^"]+)" data-job-id="(\d+)"[^>]*>(?:(?!</a>).)*?<h2>(.*?)</h2>(?:(?!</a>).)*?'
     r'class="job-location[^"]*">(.*?)</span>', _re.S)
 
 
@@ -653,3 +655,10 @@ DETAIL["radancy"] = radancy_detail
 DETAIL["workable"] = workable_detail
 DETAIL["icims"] = icims_detail
 DETAIL["rippling"] = rippling_detail
+
+# Readers added Dec 10, 2026 (Oracle Cloud, Phenom, SuccessFactors, Eightfold,
+# Taleo, UltiPro, iCIMS Jibe, DirectEmployers)
+from .sources_extra import DETAILS as _MORE_DETAILS, READERS as _MORE_READERS, SINCE_AWARE  # noqa: E402
+
+FETCHERS.update(_MORE_READERS)
+DETAIL.update(_MORE_DETAILS)

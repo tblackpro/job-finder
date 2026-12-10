@@ -142,19 +142,37 @@ def recent_enough(p: Posting, since: dt.datetime | None) -> bool:
     return posted >= since
 
 
+# Level and filler words left out when titles are compared with the history: two
+# roles at one company are the same role by what they do, not by being "Senior
+# Director". Dec 9, 2026: "Senior Director, Product Implementation" matched an
+# application to "Senior Director, Product Strategy and Operations" on these alone.
+_LEVEL_WORDS = {
+    "senior", "director", "principal", "staff", "lead", "head", "vice", "president",
+    "associate", "executive", "chief", "group", "manager", "sr", "of", "for", "to",
+    "in", "a", "an", "i", "ii", "iii", "iv", "remote", "hybrid", "us",
+}
+
+
+def _role_words(title: str) -> set[str]:
+    """A title's words without level and filler words; all its words if nothing else is left."""
+    words = set(normalize(title).split())
+    return (words - _LEVEL_WORDS) or words
+
+
 def history_flags(p: Posting, history: list[dict]) -> dict | None:
     """Flag a posting against the application history. Returns the history row
     when the same company has a role whose title is a close match: a role the
-    candidate already worked through, which runs skip instead of scoring."""
+    candidate already worked through, which runs skip instead of scoring.
+    Titles are compared without level words (see _LEVEL_WORDS)."""
     co = normalize(p.company)
-    title_words = set(normalize(p.title).split())
+    title_words = _role_words(p.title)
     applied_company = False
     match = None
     for h in history:
         if normalize(h.get("company", "")) != co:
             continue
         applied_company = True
-        hw = set(normalize(h.get("title", "")).split())
+        hw = _role_words(h.get("title", ""))
         if title_words and hw and match is None:
             overlap = len(title_words & hw) / max(len(title_words), len(hw))
             if overlap >= 0.6:

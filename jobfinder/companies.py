@@ -31,6 +31,7 @@ lookup records too, so a company main already looked up is not looked up again.
 from __future__ import annotations
 
 import datetime as dt
+import re
 import json
 from pathlib import Path
 
@@ -180,22 +181,38 @@ def _input(r: dict) -> list:
 
 # ---- pull: the Sheet into the snapshot --------------------------------------
 
-def cells_by_row(raw) -> dict[int, list]:
-    """readCells results (one, or a list of parts) as saved by the session: row -> values."""
+def cells_by_row(raw, first_col: str | None = None) -> dict[int, list]:
+    """readCells results (one, or a list of parts) as saved by the session: row -> values.
+    With first_col, each part's values are placed by the column its range starts at
+    (so a J2:J<n> part lands at index 9 beside an A2:B<n> part); a part with no range
+    starts at first_col. Without it, values are kept as read."""
     parts = raw if isinstance(raw, list) else [raw]
     cells: dict[int, list] = {}
     for p in parts:
         p = p.get("value", p) if isinstance(p, dict) else p
         rows = p.get("rows", p) if isinstance(p, dict) else {}
+        at = 0
+        if first_col is not None:
+            m = re.match(r"([A-Z]+)\d", str((p.get("range") if isinstance(p, dict) else "") or ""))
+            at = ord((m.group(1) if m else first_col)[0]) - ord(first_col)
         for n, vals in (rows or {}).items():
-            cells[int(n)] = list(vals)
+            if first_col is None:
+                cells[int(n)] = list(vals)
+                continue
+            row = cells.setdefault(int(n), [])
+            row += [None] * (at + len(vals) - len(row))
+            row[at:at + len(vals)] = list(vals)
     return cells
 
 
 def parse_cells(raw) -> list[dict]:
-    """Companies A2:B<n> (or A2:D<n>) into rows {row, name, searched, ats, board}.
-    ats and board are None when only A:B was read."""
-    cells = {n: v + [None] * (4 - len(v)) for n, v in cells_by_row(raw).items()}
+    """Companies A2:B<n> (or A2:D<n>), and J2:J<n> (Favorite) when read, into rows
+    {row, name, searched, ats, board, favorite}. ats and board are None when only
+    A:B was read; favorite is None when J was not read."""
+    fav_at = ord(COL["Favorite"]) - ord("A")
+    by_row = cells_by_row(raw, "A")
+    has_fav = any(len(v) > fav_at for v in by_row.values())
+    cells = {n: v + [None] * (fav_at + 1 - len(v)) for n, v in by_row.items()}
     out = []
     for n in sorted(cells):
         name, searched, ats, board = cells[n][:4]
@@ -203,8 +220,14 @@ def parse_cells(raw) -> list[dict]:
             continue
         out.append({"row": n, "name": name.strip(), "searched": searched,
                     "ats": str(ats).strip() if ats else None,
-                    "board": str(board).strip() if board else None})
+                    "board": str(board).strip() if board else None,
+                    "favorite": _searched(cells[n][fav_at]) if has_fav else None})
     return out
+
+
+def starred() -> set[str]:
+    """Names of the companies starred (Favorite) in the Companies tab, as last read."""
+    return {r["name"] for r in _load(SNAPSHOT, {}).get("rows", []) if r.get("favorite")}
 
 
 def _ranges(rows: list[int]) -> list[str]:
@@ -244,6 +267,9 @@ def pull(toml_companies: list[dict], raw, log=print, extra=None) -> int:
         log("Read ATS and Board for rows not in companies.toml, save the results as a JSON list to "
             f"{rel(CELLS_EXTRA)}, then run pull again. Ranges: " + ", ".join(_ranges(need)))
         return 2
+    for r in rows:                                   # J not read: keep the stars from the last read
+        if r.get("favorite") is None:
+            r["favorite"] = bool((prev_rows.get(key(r["name"])) or {}).get("favorite"))
     if prev_rows and len(rows) < len(prev_rows) / 2:
         log(f"Companies tab read has {len(rows)} rows, the last had {len(prev_rows)}; "
             "taken as a bad read, keeping the last snapshot")
@@ -337,7 +363,7 @@ def check_revision(revision: int, log=print) -> int:
     if snap.get("rows") and snap.get("clean_revision") == revision:
         log(f"SKIP: the Sheet is unchanged since the last run (revision {revision}); using the snapshot")
         return 0
-    log(f"READ: the Sheet changed since the last run (revision {revision}); read Companies A2:B<last row>")
+    log(f"READ: the Sheet changed since the last run (revision {revision}); read Companies A2:B<last row> and J2:J<last row> (Favorite)")
     return 0
 
 
@@ -733,6 +759,8 @@ def mark_written(log=print) -> int:
         for r in snap["rows"]:
             if r.get("row") == ch["row"] and ch["action"] in ("pause", "resume"):
                 r["searched"] = ch["action"] == "resume"
+            if r.get("row") == ch["row"] and ch["action"] in ("star", "unstar"):
+                r["favorite"] = ch["action"] == "star"
     for n in sorted((ch["row"] for ch in plan.get("changes", []) if ch["action"] == "remove"), reverse=True):
         snap["rows"] = [r for r in snap["rows"] if r.get("row") != n]
         for r in snap["rows"]:

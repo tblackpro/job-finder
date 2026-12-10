@@ -18,6 +18,8 @@
   python -m jobfinder statuses range               which Roles rows to read (the last 10 days)
   python -m jobfinder statuses pull                read out/roles_status_cells.json (the Roles tab's Status)
   python -m jobfinder statuses written --before B --after A   the Ignored edits landed
+  python -m jobfinder statuses history          plan the Status History tab (worked roles, date each status was first seen)
+  python -m jobfinder statuses history-written  the Status History edits landed
   python -m jobfinder inbox                        read out/inbox.txt (the workbench's queue)
   python -m jobfinder archive check                SKIP or READ: the daily Roles Archive check
   python -m jobfinder archive plan                 read out/archive_cells.json -> out/archive_plan.json
@@ -301,7 +303,7 @@ def main(argv=None) -> int:
     pp.add_argument("--local", action="store_true", help="add: keep its documents and roles out of git")
     pp.add_argument("--one-time", action="store_true", help="add: a one time scan, never scheduled")
     st = sub.add_parser("statuses", help="Status from the Sheet's Roles tab (see jobfinder/tracker_status.py)")
-    st.add_argument("action", choices=["range", "pull", "written"])
+    st.add_argument("action", choices=["range", "pull", "written", "history", "history-written"])
     st.add_argument("--file", default=None, help="pull: saved readCells results (default out/roles_status_cells.json)")
     st.add_argument("--before", type=int, help="written: revision before the Ignored edits")
     st.add_argument("--after", type=int, help="written: revision those edits returned")
@@ -375,6 +377,10 @@ def main(argv=None) -> int:
                 print(f"No {path}; read the Roles tab first (see CLAUDE.md)")
                 return 1
             return T.pull(json.loads(path.read_text(encoding="utf-8")))
+        if args.action == "history":
+            return T.plan_history()
+        if args.action == "history-written":
+            return T.history_written()
         return T.written(args.before, args.after)
 
     settings = load_settings()

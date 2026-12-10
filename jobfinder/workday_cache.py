@@ -108,10 +108,16 @@ def refresh(profile: Profile, log=print) -> dict:
     resting: list[str] = []
     left: list[str] = []
     due: list[dict] = []
+    # Starred companies (Favorite in the Companies tab) are read every refresh, first
+    # (Dec 9, 2026): a same day posting at a top employer is not left in the queue.
+    from .companies import starred
+    stars = starred()
     for co in companies:
         last = state.get(co["name"])
         entry = cache["companies"].get(co["name"])
-        if entry and (not last or entry.get("fetched_at", "") > last):
+        if co["name"] in stars and last:
+            due.append(co)
+        elif entry and (not last or entry.get("fetched_at", "") > last):
             # No search has used this entry yet: keep it rather than read the
             # company again (a first search would repeat itself). The search
             # that uses it moves the window, and the next refresh goes on from there.
@@ -121,7 +127,7 @@ def refresh(profile: Profile, log=print) -> dict:
         else:
             due.append(co)
     # Most overdue first: oldest entry first, never read first of all
-    due.sort(key=lambda c: (cache["companies"].get(c["name"]) or {}).get("fetched_at", ""))
+    due.sort(key=lambda c: (c["name"] not in stars, (cache["companies"].get(c["name"]) or {}).get("fetched_at", "")))
     if batch > 0 and len(due) > batch:
         left += [c["name"] for c in due[batch:]]
         due = due[:batch]

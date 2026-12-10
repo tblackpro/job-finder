@@ -59,8 +59,9 @@ and runs that failed whenever the computer went to sleep.
 
 ### Finding roles
 - **Reads employers' own job systems.** Greenhouse, Ashby, Lever, SmartRecruiters,
-  Workable, iCIMS, Workday, Rippling, Radancy and Avature, with full descriptions
-  and posted pay.
+  Workable, iCIMS (both its search pages and its newer career sites), Workday,
+  Rippling, Radancy, Avature, Oracle Cloud, Phenom, SuccessFactors, Eightfold,
+  Taleo, UltiPro and DirectEmployers, with full descriptions and posted pay.
 - **Runs in the cloud at the hours the job seeker picks,** up to 10 a day, or on
   demand. No computer needed, except for Workday.
 - **Workday from a home connection.** Workday throttles cloud networks, so a small
@@ -116,7 +117,8 @@ and runs that failed whenever the computer went to sleep.
   few role keys it needs, and the daily archive check reads only the oldest rows.
 
 ### Dashboard
-- **A live view of the tracker.** Headline counts, then a sortable and resizable
+- **A live view of the tracker.** Headline counts for roles found in the last 7,
+  30 or 60 days, all time or between two dates (archived roles included), then a sortable and resizable
   grid of roles with filters by recommendation, status and date found, in its
   own scrolling box with 100 roles a page (adjustable).
 - **A Companies view.** Each company's job system, whether it can be read, when it
@@ -293,6 +295,7 @@ of `companies.toml`. Without a Sheet, `data/roles.csv` is the tracker and
 - [x] Per company lookback windows; first search takes every open role
 - [x] Pay midpoint and IC step down scoring rules
 - [x] Skip roles already applied to; skip aggregators
+- [x] Funnel graph with status history (Status History tab)
 - [x] LinkedIn safety net (built, now off because LinkedIn refuses automated searches; see Backlog 2)
 - [x] Companies tab in the tracker decides who is searched (add, uncheck, delete,
   feed lookup, Readable column, turned off after 5 failed searches in a row)
@@ -394,6 +397,15 @@ Optional, to make the Workday refresh faster or lighter if it still runs long:
 4. **Several Workday servers at once.** Companies sit on different Workday
    servers; read one company at a time per server, a few servers in parallel,
    with the same gentle pace on each.
+
+Low priority, left over from earlier work:
+
+5. **The last parked companies.** Seven employers still cannot be read: two on
+   a job system that refuses automated reads, one whose careers site refuses
+   them, two whose sites failed certificate checks from the home PC, and two
+   with no job system found.
+6. **First live use of Dispute score and Update context** on the workbench, to
+   check that the run picks up the added context.
 
 ## Layout
 - `jobfinder/`: fetchers, filters, dedup, windows, the Workday cache, recording

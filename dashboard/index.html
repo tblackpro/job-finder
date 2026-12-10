@@ -46,6 +46,25 @@
   .jd-bars { min-height: 140px; position: relative; }
   .jd-bars svg { display: block; width: 100%; }
   .jd-bars text { fill: var(--cds-text-secondary); font-size: var(--cds-font-size-caption); }
+  .jd-funnel { min-height: 300px; position: relative; }
+  .jd-funnel svg { display: block; width: 100%; }
+  .jd-funnel text { fill: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+  .jd-funnel .jd-grid line { stroke: var(--color-border-line); stroke-width: 1; }
+  .jd-funnel .jd-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .jd-funnel .jd-dot { stroke: none; }
+  .jd-funnel-wrap { position: relative; }
+  .jd-funnel-by { margin: 8px 0 10px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .jd-funnel-hover { position: absolute; inset: 0; pointer-events: none; }
+  .jd-cross { position: absolute; width: 0; border-left: 1px dashed var(--color-fg-muted); }
+  .jd-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 8px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .jd-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+  .jd-legend-n { font-weight: 600; color: var(--color-fg); }
+  .jd-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+  .jd-tip { position: absolute; z-index: 2; min-width: 130px; padding: 8px 10px; border-radius: 6px; pointer-events: none;
+    background: var(--color-panel); border: 1px solid var(--color-border-line);
+    font-size: var(--cds-font-size-caption); color: var(--color-fg); box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+  .jd-tip div { display: flex; align-items: center; gap: 6px; }
+  .jd-tip-head { font-weight: 600; color: var(--color-fg); margin-bottom: 4px; }
   .jd-card { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); display: grid; gap: var(--cds-gap-sm); }
   .jd-kv { display: grid; grid-template-columns: max-content 1fr; gap: var(--cds-gap-xs) var(--cds-gap-md); margin: 0; }
   .jd-kv dt { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
@@ -102,25 +121,42 @@
     <p class="jd-lede" data-draw="lede">—</p>
   </header>
 
+  <!-- Dec 9, 2026: the four counts cover roles found in a period, from the Roles and Roles Archive tabs -->
+  <div class="jd-controls" id="jd-period-bar">
+    <label for="jd-period">Roles found
+      <select class="dash-select" id="jd-period">
+        <option value="all">All time</option>
+        <option value="60">Last 60 days</option>
+        <option value="30">Last 30 days</option>
+        <option value="7" selected>Last 7 days</option>
+        <option value="custom">Between dates</option>
+      </select>
+    </label>
+    <span class="jd-controls" id="jd-period-custom" hidden>
+      <label for="jd-pfrom">From <input class="jd-input" id="jd-pfrom" type="date"></label>
+      <label for="jd-pto">To <input class="jd-input" id="jd-pto" type="date"></label>
+    </span>
+    <span class="jd-sub" data-draw="periodNote"></span>
+  </div>
   <div class="jd-tiles" id="headline">
     <div class="jd-tile">
       <span class="jd-tile-label">Roles found</span>
-      <span class="jd-tile-num dash-skeleton" data-draw="tracked" data-source="summary" data-field="tracked">—</span>
-      <span class="jd-tile-note">All roles scored so far</span>
+      <span class="jd-tile-num dash-skeleton" data-draw="tracked" data-source="summary" data-field="tracked" data-where="Period=7">—</span>
+      <span class="jd-tile-note">Roles scored, archived ones included</span>
     </div>
     <div class="jd-tile">
       <span class="jd-tile-label">Worth applying</span>
-      <span class="jd-tile-num dash-skeleton" data-draw="apply" data-source="summary" data-field="apply">—</span>
+      <span class="jd-tile-num dash-skeleton" data-draw="apply" data-source="summary" data-field="apply" data-where="Period=7">—</span>
       <span class="jd-tile-note">Apply, or apply with conditions</span>
     </div>
     <div class="jd-tile">
       <span class="jd-tile-label">Referral only</span>
-      <span class="jd-tile-num dash-skeleton" data-draw="referral" data-source="summary" data-field="referral">—</span>
+      <span class="jd-tile-num dash-skeleton" data-draw="referral" data-source="summary" data-field="referral" data-where="Period=7">—</span>
       <span class="jd-tile-note">Pursue through a contact</span>
     </div>
     <div class="jd-tile">
       <span class="jd-tile-label">In motion</span>
-      <span class="jd-tile-num dash-skeleton" data-draw="active" data-source="summary" data-field="active">—</span>
+      <span class="jd-tile-num dash-skeleton" data-draw="active" data-source="summary" data-field="active" data-where="Period=7">—</span>
       <span class="jd-tile-note">Applying, applied, interviewing or offer</span>
     </div>
   </div>
@@ -129,6 +165,24 @@
     <h2>Notifications</h2>
     <p class="jd-sub">Companies a search turned off in the last 60 days: after 5 failed searches in a row, or after a long stretch with no new roles. Check Searched for the company in the <a href="YOUR_TRACKER_URL" target="_blank" rel="noopener">tracker</a>, or resume it on the Job Search Workbench, to search it again. Dismiss hides a notice on this browser only.</p>
     <ul class="jd-notices" data-draw="notices"></ul>
+  </section>
+
+  <!-- Dec 9, 2026: how far the roles found in the period got, from the Status History tab -->
+  <section class="jd-section" id="funnel">
+    <h2>From found to offer</h2>
+    <p class="jd-sub">Each day in the period picked above (each week, for periods past a month). By date found, a point holds the roles found that day and how many of those later reached each stage, so the newest points sit low until you work those roles. By date of each step, a point counts what happened that day: roles found, applied to, interviewed for and offered. A role counts at every stage it ever reached, so one interviewed and then rejected still counts as interviewed. Steps taken before Dec 9, 2026 show on Dec 9, when the status history began. Found has its own panel because it runs far higher. Hover for the numbers.</p>
+    <div class="jd-controls jd-funnel-by">
+      <label for="jd-funnel-by">Count by
+        <select class="dash-select" id="jd-funnel-by">
+          <option value="found" selected>Date found</option>
+          <option value="action">Date of each step</option>
+        </select>
+      </label>
+    </div>
+    <div class="jd-funnel-wrap">
+      <div class="jd-funnel" data-draw="funnel" data-source="funnel"></div>
+      <div class="jd-funnel-hover" data-draw="funnelTip"></div>
+    </div>
   </section>
 
   <section class="jd-section" id="roles">
@@ -207,7 +261,7 @@
           <option value="0">All</option>
         </select>
       </label>
-      <span class="jd-sub" id="jd-range" aria-live="polite"></span>
+      <span class="jd-sub" id="jd-range" data-draw="rangeNote" aria-live="polite"></span>
       <span class="jd-pager-btns">
         <button type="button" class="jd-page-btn" id="jd-first">First</button>
         <button type="button" class="jd-page-btn" id="jd-prev">Previous</button>
@@ -330,6 +384,56 @@
       return { ...out, truncated: out.truncated || truncated };
     },
   });
+  // The Roles Archive tab: old Ignored, Passed, Rejected and Closed roles moved off the Roles tab (same
+  // columns). The tab is made by the first run that moves a role; until then there is nothing to count.
+  dash.loader('archive', {
+    description: 'Rows of the Roles Archive tab, first row as column names, read 150 rows at a time until a part comes back empty; none while the tab does not exist yet',
+    fn: async ({ answer, call, args, read }) => {
+      const missing = (a) => a && a.verdict === 'deny' && ((a.data && a.data.refusal === 'unknownSheetName') || a.reason === 'unknown_id');
+      if (missing(answer)) return { data: [], columns: [], truncated: false };
+      const size = 150, last = 20000;
+      const rowsOf = (a) => (a && a.value && a.value.rows) || (a && a.rows) || {};
+      const filled = (r) => Array.isArray(r) && r.some((c) => c !== null && c !== '');
+      const m = /^([A-Z]+)(\d+):([A-Z]+)(\d+)$/.exec(args.payload.range);
+      const all = { ...rowsOf(answer) };
+      let end = +m[4], truncated = false;
+      while (true) {
+        if (end >= last) { truncated = true; break; }
+        const a = await call('read', { ...args, payload: { ...args.payload, range: `${m[1]}${end + 1}:${m[3]}${end + size}` } });
+        if (a && a.verdict === 'deny') throw new Error('Claude Sheets said: ' + (a.detail || a.reason));
+        const got = rowsOf(a);
+        end += size;
+        if (!Object.values(got).some(filled)) break;
+        Object.assign(all, got);
+      }
+      const out = await read.sheet({ ...answer, value: { ...(answer.value || {}), range: `${m[1]}1:${m[3]}${end}`, rows: all } });
+      return { ...out, truncated: out.truncated || truncated };
+    },
+  });
+  // The Status History tab: one row per role that reached a worked status, with the date each status was first
+  // seen (runs write it whole). It keeps a stage a role passed through, which Status alone does not.
+  dash.loader('stages', {
+    description: 'Rows of the Status History tab, first row as column names, read 300 rows at a time until a part comes back empty',
+    fn: async ({ answer, call, args, read }) => {
+      const size = 300, last = 20000;
+      const rowsOf = (a) => (a && a.value && a.value.rows) || (a && a.rows) || {};
+      const filled = (r) => Array.isArray(r) && r.some((c) => c !== null && c !== '');
+      const m = /^([A-Z]+)(\d+):([A-Z]+)(\d+)$/.exec(args.payload.range);
+      const all = { ...rowsOf(answer) };
+      let end = +m[4], truncated = false;
+      while (true) {
+        if (end >= last) { truncated = true; break; }
+        const a = await call('read', { ...args, payload: { ...args.payload, range: `${m[1]}${end + 1}:${m[3]}${end + size}` } });
+        if (a && a.verdict === 'deny') throw new Error('Claude Sheets said: ' + (a.detail || a.reason));
+        const got = rowsOf(a);
+        end += size;
+        if (!Object.values(got).some(filled)) break;
+        Object.assign(all, got);
+      }
+      const out = await read.sheet({ ...answer, value: { ...(answer.value || {}), range: `${m[1]}1:${m[3]}${end}`, rows: all } });
+      return { ...out, truncated: out.truncated || truncated };
+    },
+  });
   dash.loader('runs', { description: 'Rows of the Run Log tab, first row as column names', fn: ({ answer, read }) => read.sheet(answer) });
   dash.loader('companies', {
     description: 'Rows of the Companies tab, first row as column names, read 500 rows at a time until a part comes back empty',
@@ -355,19 +459,86 @@
   });
   dash.loader('settings', { description: 'Rows of the Settings tab, first row as column names', fn: ({ answer, read }) => read.sheet(answer) });
 
+  // The headline counts (Dec 9, 2026): roles found in a period, from the Roles and Roles Archive tabs, each role once.
+  // The tiles draw from the same rows (see jdCounts) so they still show if this cannot run; Between dates has no row here.
   dash.calc('summary', {
-    title: 'Headline counts',
-    description: 'Roles found, worth applying, referral only, and roles in motion, counted from the Roles tab.',
-    inputs: ['roles'],
-    fn: (roles) => {
-      const rec = (r) => String(r['Recommendation'] || '');
-      const st = (r) => String(r['Status'] || '');
-      return [{
-        tracked: roles.length,
-        apply: roles.filter((r) => rec(r) === 'Apply' || rec(r) === 'Apply with conditions').length,
-        referral: roles.filter((r) => rec(r) === 'Referral only').length,
-        active: roles.filter((r) => ['Applying', 'Applied', 'Interviewing', 'Offer'].includes(st(r))).length,
-      }];
+    title: 'Headline counts by period',
+    description: 'Roles found in all time and the last 60, 30 and 7 days, with how many are worth applying, referral only or in motion, from the Roles and Roles Archive tabs, each role once.',
+    inputs: ['roles', 'archive'],
+    fn: (roles, archive) => {
+      const text = (v) => (v === null || v === undefined) ? '' : (typeof v === 'object' ? String(v.shown ?? v.dateTime ?? v.date ?? v.value ?? '') : String(v).replace(/^'/, ''));
+      const day = (v) => {
+        if (v && typeof v === 'object') v = v.date || v.dateTime || v.value || v.shown || '';
+        const s = String(v || '').replace(/^'/, '').trim();
+        let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+        if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+        m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s);
+        return m ? `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}` : '';
+      };
+      const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const seen = new Set(), all = [];
+      for (const r of [...(roles || []), ...(Array.isArray(archive) ? archive : [])]) {
+        const k = text(r['Dedup Key']);
+        if (k) { if (seen.has(k)) continue; seen.add(k); }
+        all.push(r);
+      }
+      return ['all', '60', '30', '7'].map((period) => {
+        let lo = '';
+        if (period !== 'all') { const d = new Date(); d.setDate(d.getDate() - (+period - 1)); lo = iso(d); }
+        const rows = lo ? all.filter((r) => { const f = day(r['Date Found']); return !!f && f >= lo; }) : all;
+        const rec = (r) => text(r['Recommendation']);
+        return {
+          Period: period,
+          tracked: rows.length,
+          apply: rows.filter((r) => rec(r) === 'Apply' || rec(r) === 'Apply with conditions').length,
+          referral: rows.filter((r) => rec(r) === 'Referral only').length,
+          active: rows.filter((r) => ['Applying', 'Applied', 'Interviewing', 'Offer'].includes(text(r['Status']))).length,
+        };
+      });
+    },
+  });
+
+  // The funnel (Dec 9, 2026): roles found in a period, and how many of them ever reached Applied, an interview or an offer.
+  // A stage counts if Status shows it now or the Status History tab saw it, so a role rejected after an interview stays interviewed.
+  dash.calc('funnel', {
+    title: 'Found, applied, interviewed, offer',
+    description: 'Roles found in all time and the last 60, 30 and 7 days, and how many ever reached Applied (or anything after it), Interviewing or Offer, and Offer, from the Roles, Roles Archive and Status History tabs.',
+    inputs: ['roles', 'archive', 'stages'],
+    fn: (roles, archive, stages) => {
+      const text = (v) => (v === null || v === undefined) ? '' : (typeof v === 'object' ? String(v.shown ?? v.dateTime ?? v.date ?? v.value ?? '') : String(v).replace(/^'/, ''));
+      const day = (v) => {
+        if (v && typeof v === 'object') v = v.date || v.dateTime || v.value || v.shown || '';
+        const s = String(v || '').replace(/^'/, '').trim();
+        let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+        if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+        m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s);
+        return m ? `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}` : '';
+      };
+      const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const kinds = ['Applying', 'Applied', 'Interviewing', 'Offer', 'Rejected', 'Passed'];
+      const reached = new Map();
+      for (const s of (Array.isArray(stages) ? stages : [])) reached.set(text(s['Dedup Key']), kinds.filter((k) => text(s[k])));
+      const seen = new Set(), all = [];
+      for (const r of [...(roles || []), ...(Array.isArray(archive) ? archive : [])]) {
+        const k = text(r['Dedup Key']);
+        if (k) { if (seen.has(k)) continue; seen.add(k); }
+        all.push(r);
+      }
+      const out = [];
+      for (const period of ['all', '60', '30', '7']) {
+        let lo = '';
+        if (period !== 'all') { const d = new Date(); d.setDate(d.getDate() - (+period - 1)); lo = iso(d); }
+        const rows = lo ? all.filter((r) => { const f = day(r['Date Found']); return !!f && f >= lo; }) : all;
+        const n = { Found: rows.length, Applied: 0, Interviewed: 0, Offer: 0 };
+        for (const r of rows) {
+          const got = new Set([text(r['Status']), ...(reached.get(text(r['Dedup Key'])) || [])]);
+          if (['Applied', 'Interviewing', 'Offer', 'Rejected'].some((k) => got.has(k))) n.Applied++;
+          if (got.has('Interviewing') || got.has('Offer')) n.Interviewed++;
+          if (got.has('Offer')) n.Offer++;
+        }
+        for (const stage of ['Found', 'Applied', 'Interviewed', 'Offer']) out.push({ Period: period, Stage: stage, Roles: n[stage] });
+      }
+      return out;
     },
   });
 
@@ -399,6 +570,22 @@
     dash.draw('rolesBody');
   }));
   for (const k of ['from', 'to']) document.querySelectorAll('#jd-' + k).forEach((el) => el.addEventListener('change', () => { window.jdFilter[k] = el.value; dash.draw('rolesBody'); }));
+
+  // The period the four counts cover: Last 7 days when the page opens
+  window.jdPeriod = { pick: '7', from: '', to: '' };
+  const jdDrawCounts = () => { window.jdHover = null; ['tracked', 'apply', 'referral', 'active', 'periodNote', 'lede', 'funnel', 'funnelTip'].forEach((k) => dash.draw(k)); };
+  document.querySelectorAll('#jd-period').forEach((el) => el.addEventListener('change', () => {
+    window.jdPeriod.pick = el.value;
+    document.querySelectorAll('#jd-period-custom').forEach((c) => { c.hidden = el.value !== 'custom'; });
+    jdDrawCounts();
+  }));
+  for (const [id, k] of [['jd-pfrom', 'from'], ['jd-pto', 'to']]) document.querySelectorAll('#' + id).forEach((el) => el.addEventListener('change', () => { window.jdPeriod[k] = el.value; jdDrawCounts(); }));
+  // The line chart counts by date found, or by the date of each step (Dec 9, 2026)
+  window.jdFunnelBy = 'found';
+  window.jdHover = null;
+  document.querySelectorAll('#jd-funnel-by').forEach((el) => el.addEventListener('change', () => {
+    window.jdFunnelBy = el.value; window.jdHover = null; dash.draw('funnel'); dash.draw('funnelTip');
+  }));
 
   // Paging: 100 rows a page unless another size was picked (remembered in this browser)
   window.jdPage = { size: 100, page: 0, sig: '' };
@@ -470,28 +657,6 @@
   const jdText = (v) => (v === null || v === undefined) ? '' : (typeof v === 'object' ? String(v.shown ?? v.dateTime ?? v.date ?? v.value ?? '') : String(v).replace(/^'/, ''));
   const jdSkel = (el, s) => el.classList.toggle('dash-skeleton', s === 'loading');
 
-  for (const key of ['tracked', 'apply', 'referral', 'active']) {
-    dash.draw(key, (el) => {
-      const s = dash.data('summary');
-      jdSkel(el, s.status === 'loading' || (s.status === 'ok' && !s.data));
-      el.textContent = s.status === 'ok' && s.data && s.data[0] ? String(s.data[0][key]) : '—';
-    });
-  }
-
-  dash.draw('lede', (el) => {
-    const s = dash.data('summary');
-    const r = dash.data('runs');
-    if (s.status !== 'ok' || !s.data || !s.data[0]) { el.textContent = s.status === 'error' ? 'The tracker Sheet could not be read.' : '—'; return; }
-    const c = s.data[0];
-    let text = c.tracked === 1 ? '1 role scored so far' : `${c.tracked} roles scored so far`;
-    text += c.apply ? `, ${c.apply} worth applying.` : ', none worth a cold application yet.';
-    if (r.status === 'ok' && r.data.length) {
-      const last = r.data[0];
-      text += ` Last search ${jdWhen(last['Run At'])} (${jdText(last['Result']).toLowerCase()}).`;
-    }
-    el.textContent = text;
-  });
-
   // Date Found as YYYY-MM-DD, whether the Sheet gives a date, an ISO text or m/d/yyyy
   const jdDay = (v) => {
     if (v && typeof v === 'object') v = v.date || v.dateTime || v.value || v.shown || '';
@@ -502,15 +667,269 @@
     return m ? `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}` : '';
   };
   const jdIso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+  // Every role found: the Roles tab and the Roles Archive tab, each role once (by Dedup Key).
+  // The archive holds only roles found more than 30 days ago, so a shorter period needs no wait for it.
+  const jdAllRoles = () => {
+    const r = dash.data('roles'), a = dash.data('archive');
+    if (r.status !== 'ok') return { status: r.status, archive: a.status };
+    const seen = new Set(), rows = [];
+    for (const x of [...(r.data || []), ...(a.status === 'ok' ? a.data || [] : [])]) {
+      const k = jdText(x['Dedup Key']);
+      if (k) { if (seen.has(k)) continue; seen.add(k); }
+      rows.push(x);
+    }
+    return { status: 'ok', archive: a.status, rows };
+  };
+  // [from, to] as YYYY-MM-DD for the period picked (blank means open). All time is ['', ''].
+  const jdPeriodRange = () => {
+    const p = window.jdPeriod || { pick: '7' };
+    if (p.pick === 'all') return ['', ''];
+    if (p.pick === 'custom') { let lo = p.from || '', hi = p.to || ''; if (lo && hi && lo > hi) [lo, hi] = [hi, lo]; return [lo, hi]; }
+    const d = new Date(); d.setDate(d.getDate() - (+p.pick - 1)); return [jdIso(d), ''];
+  };
+  const jdNeedsArchive = () => {
+    const [lo] = jdPeriodRange();
+    const d = new Date(); d.setDate(d.getDate() - 29);
+    return !lo || lo < jdIso(d);
+  };
+  const jdCounts = (rows, lo, hi) => {
+    const inRange = rows.filter((r) => {
+      if (!lo && !hi) return true;
+      const day = jdDay(r['Date Found']);
+      return !!day && !(lo && day < lo) && !(hi && day > hi);
+    });
+    const rec = (r) => jdText(r['Recommendation']);
+    const st = (r) => jdText(r['Status']);
+    return {
+      tracked: inRange.length,
+      apply: inRange.filter((r) => rec(r) === 'Apply' || rec(r) === 'Apply with conditions').length,
+      referral: inRange.filter((r) => rec(r) === 'Referral only').length,
+      active: inRange.filter((r) => ['Applying', 'Applied', 'Interviewing', 'Offer'].includes(st(r))).length,
+    };
+  };
+
+  for (const key of ['tracked', 'apply', 'referral', 'active']) {
+    dash.draw(key, (el) => {
+      const all = jdAllRoles();
+      const waiting = all.status === 'loading' || (all.status === 'ok' && all.archive === 'loading' && jdNeedsArchive());
+      jdSkel(el, waiting);
+      // Each count is marked with the calc row of its period; dates picked by hand have none
+      const pick = (window.jdPeriod || {}).pick || '7';
+      if (pick === 'custom') { el.setAttribute('data-source', 'roles'); el.removeAttribute('data-field'); el.removeAttribute('data-where'); }
+      else { el.setAttribute('data-source', 'summary'); el.setAttribute('data-field', key); el.setAttribute('data-where', 'Period=' + pick); }
+      if (all.status !== 'ok' || waiting) { el.textContent = '—'; return; }
+      const [lo, hi] = jdPeriodRange();
+      el.textContent = String(jdCounts(all.rows, lo, hi)[key]);
+    });
+  }
+
+  // Under the period picker: the dates counted, and a word when the archive could not be read
+  dash.draw('periodNote', (el) => {
+    const [lo, hi] = jdPeriodRange();
+    const fmt = (s) => new Date(s + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    let text = !lo && !hi ? 'Every role since the search began' : lo && hi ? `${fmt(lo)} to ${fmt(hi)}` : lo ? `${fmt(lo)} to today` : `Up to ${fmt(hi)}`;
+    const a = dash.data('archive');
+    if (a.status === 'error' && jdNeedsArchive()) text += '. The Roles Archive tab could not be read, so roles moved there are not counted';
+    el.textContent = text + '.';
+  });
+
+  // The line under the title always speaks for all time
+  dash.draw('lede', (el) => {
+    const all = jdAllRoles();
+    const r = dash.data('runs');
+    if (all.status !== 'ok') { el.textContent = all.status === 'error' ? 'The tracker Sheet could not be read.' : '—'; return; }
+    const c = jdCounts(all.rows, '', '');
+    let text = c.tracked === 1 ? '1 role scored so far' : `${c.tracked} roles scored so far`;
+    text += c.apply ? `, ${c.apply} worth applying.` : ', none worth a cold application yet.';
+    if (r.status === 'ok' && r.data.length) {
+      const last = r.data[0];
+      text += ` Last search ${jdWhen(last['Run At'])} (${jdText(last['Result']).toLowerCase()}).`;
+    }
+    el.textContent = text;
+  });
+  // The funnel over time (Dec 9, 2026): roles found each day (or week, past 31 days) in the period picked, and how many
+  // of those roles ever reached Applied, an interview or an offer. Found is far larger, so it has its own panel above.
+  const JD_STAGES = ['Applying', 'Applied', 'Interviewing', 'Offer', 'Rejected', 'Passed'];
+  const JD_FUNNEL = ['Found', 'Applied', 'Interviewed', 'Offer'];
+  const jdReached = (r, reached) => {
+    const got = new Set([jdText(r['Status']), ...(reached.get(jdText(r['Dedup Key'])) || [])]);
+    return {
+      Applied: ['Applied', 'Interviewing', 'Offer', 'Rejected'].some((k) => got.has(k)),
+      Interviewed: got.has('Interviewing') || got.has('Offer'),
+      Offer: got.has('Offer'),
+    };
+  };
+  const jdDateOf = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
+  // Each role gives up to four dated events: Found on its Date Found, and each stage it reached, dated by Date Found
+  // (by found) or by the day the Status History tab first saw it (by action; a stage only Status shows counts today).
+  const jdFunnelSeries = (rows, stageRows, lo, hi, by) => {
+    const hist = new Map();
+    for (const s of stageRows) hist.set(jdText(s['Dedup Key']), s);
+    const today = jdIso(new Date());
+    const firstOf = (h, ks) => ks.map((k) => (h ? jdDay(h[k]) : '')).filter(Boolean).sort()[0] || '';
+    const events = [];
+    for (const r of rows) {
+      const found = jdDay(r['Date Found']);
+      const key = jdText(r['Dedup Key']);
+      const h = hist.get(key);
+      const reachedNames = h ? JD_STAGES.filter((k) => jdText(h[k])) : [];
+      const got = jdReached(r, new Map([[key, reachedNames]]));
+      if (found) events.push([found, 'Found']);
+      const when = {
+        Applied: firstOf(h, ['Applied', 'Interviewing', 'Offer', 'Rejected']),
+        Interviewed: firstOf(h, ['Interviewing', 'Offer']),
+        Offer: firstOf(h, ['Offer']),
+      };
+      for (const k of ['Applied', 'Interviewed', 'Offer']) {
+        if (!got[k]) continue;
+        const day = by === 'action' ? (when[k] || today) : found;
+        if (day) events.push([day, k]);
+      }
+    }
+    const inRange = events.filter(([d]) => !(lo && d < lo) && !(hi && d > hi));
+    const first = lo || (inRange.length ? inRange.reduce((m, [d]) => (d < m ? d : m), today) : today);
+    const last = hi || today;
+    const span = Math.round((jdDateOf(last) - jdDateOf(first)) / 864e5) + 1;
+    const weekly = span > 31;
+    const bucketOf = (iso) => {
+      if (!weekly) return iso;
+      const d = jdDateOf(iso); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return jdIso(d);   // Monday
+    };
+    const buckets = new Map();
+    for (let d = jdDateOf(bucketOf(first)); jdIso(d) <= last; d.setDate(d.getDate() + (weekly ? 7 : 1))) {
+      buckets.set(jdIso(d), { At: jdIso(d), Found: 0, Applied: 0, Interviewed: 0, Offer: 0 });
+    }
+    const totals = { Found: 0, Applied: 0, Interviewed: 0, Offer: 0 };
+    for (const [day, k] of inRange) {
+      const b = buckets.get(bucketOf(day));
+      if (!b) continue;
+      b[k]++; totals[k]++;
+    }
+    return { weekly, points: [...buckets.values()], totals };
+  };
+  dash.draw('funnel', (el) => {
+    const all = jdAllRoles();
+    const st = dash.data('stages');
+    el.replaceChildren();
+    if (all.status !== 'ok' || st.status === 'loading' || (all.archive === 'loading' && jdNeedsArchive())) {
+      el.textContent = all.status === 'error' ? 'The Roles tab could not be read.' : '—'; return;
+    }
+    const [lo, hi] = jdPeriodRange();
+    const by = window.jdFunnelBy || 'found';
+    const { weekly, points, totals } = jdFunnelSeries(all.rows, st.status === 'ok' ? st.data || [] : [], lo, hi, by);
+    const pick = (window.jdPeriod || {}).pick || '7';
+    const color = { Found: dash.colors[0], Applied: dash.colors[1], Interviewed: dash.colors[2], Offer: dash.colors[3] };
+
+    // Legend: every series with its total for the period, each total marked with the funnel calc row
+    const legend = document.createElement('div'); legend.className = 'jd-legend';
+    for (const k of JD_FUNNEL) {
+      const item = document.createElement('span'); item.className = 'jd-legend-item';
+      const sw = document.createElement('span'); sw.className = 'jd-swatch'; sw.style.background = color[k];
+      const n = document.createElement('span'); n.className = 'jd-legend-n'; n.textContent = totals[k];
+      if (by === 'action') n.setAttribute('data-source', k === 'Found' ? 'roles' : 'stages');
+      else if (pick === 'custom') n.setAttribute('data-source', 'roles');
+      else { n.setAttribute('data-source', 'funnel'); n.setAttribute('data-field', 'Roles'); n.setAttribute('data-where', `Period=${pick}&Stage=${k}`); }
+      item.append(sw, document.createTextNode(k + ' '), n);
+      legend.append(item);
+    }
+    el.append(legend);
+
+    const w = el.clientWidth || 600, padL = 36, padR = 92, topH = 110, gap = 28, lowH = 150, axisH = 22;
+    const h = topH + gap + lowH + axisH;
+    const x = d3.scaleTime().domain([jdDateOf(points[0].At), jdDateOf(points[points.length - 1].At)]).range([padL, w - padR]);
+    if (points.length === 1) x.domain([d3.timeDay.offset(jdDateOf(points[0].At), -1), d3.timeDay.offset(jdDateOf(points[0].At), 1)]);
+    const yTop = d3.scaleLinear().domain([0, Math.max(1, d3.max(points, (p) => p.Found))]).nice().range([topH, 6]);
+    const lowMax = Math.max(1, d3.max(points, (p) => Math.max(p.Applied, p.Interviewed, p.Offer)));
+    const yLow = d3.scaleLinear().domain([0, lowMax]).nice().range([topH + gap + lowH, topH + gap + 6]);
+    const unit = weekly ? 'week' : 'day';
+    const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${w} ${h}`).attr('height', h)
+      .attr('role', 'img').attr('aria-label', `Roles found each ${unit} and how many reached each stage. Totals: ` + JD_FUNNEL.map((k) => `${k} ${totals[k]}`).join(', '));
+    const tickFmt = (y) => y.ticks(y === yTop ? 3 : 4).filter((t) => Number.isInteger(t));
+    for (const y of [yTop, yLow]) {
+      const ticks = tickFmt(y);
+      const g = svg.append('g').attr('class', 'jd-grid');
+      g.selectAll('line').data(ticks).join('line').attr('x1', padL).attr('x2', w - padR).attr('y1', (t) => y(t)).attr('y2', (t) => y(t));
+      g.selectAll('text').data(ticks).join('text').attr('x', padL - 6).attr('y', (t) => y(t)).attr('dy', '0.35em').attr('text-anchor', 'end').text((t) => t);
+    }
+    const fmt = d3.timeFormat('%b %-d');
+    const xt = x.ticks(Math.min(points.length, Math.max(2, Math.floor((w - padL - padR) / 80))));
+    svg.append('g').attr('class', 'jd-axis').selectAll('text').data(xt).join('text')
+      .attr('x', (t) => x(t)).attr('y', h - 6).attr('text-anchor', 'middle').text((t) => fmt(t));
+    const draw = (k, y) => {
+      const line = d3.line().x((p) => x(jdDateOf(p.At))).y((p) => y(p[k]));
+      svg.append('path').datum(points).attr('class', 'jd-line').attr('d', line).style('stroke', color[k]);
+      if (points.length <= 14) {
+        svg.append('g').selectAll('circle').data(points).join('circle').attr('class', 'jd-dot')
+          .attr('cx', (p) => x(jdDateOf(p.At))).attr('cy', (p) => y(p[k])).attr('r', 4).style('fill', color[k]);
+      }
+    };
+    draw('Found', yTop);
+    for (const k of ['Applied', 'Interviewed', 'Offer']) draw(k, yLow);
+    // Names at the line ends, nudged apart where they would overlap
+    const end = points[points.length - 1];
+    const ends = [['Found', yTop(end.Found)], ...['Applied', 'Interviewed', 'Offer'].map((k) => [k, yLow(end[k])])];
+    const low = ends.slice(1).sort((a, b) => b[1] - a[1]);          // bottom first, pushed up so none leaves the panel
+    for (let i = 1; i < low.length; i++) if (low[i - 1][1] - low[i][1] < 13) low[i][1] = low[i - 1][1] - 13;
+    svg.append('g').selectAll('text').data([ends[0], ...low]).join('text').attr('class', 'jd-end')
+      .attr('x', w - padR + 8).attr('y', (d) => d[1]).attr('dy', '0.35em').text((d) => d[0]);
+
+    // Hover: the nearest day or week goes to window.jdHover, and the funnelTip drawing shows its line and numbers
+    const fmtTip = weekly ? ((d) => 'Week of ' + d3.timeFormat('%b %-d')(d)) : d3.timeFormat('%a %b %-d');
+    const plotH = topH + gap + lowH;
+    svg.append('rect').attr('x', padL).attr('y', 0).attr('width', Math.max(1, w - padL - padR)).attr('height', plotH)
+      .style('fill', 'transparent')
+      .on('mousemove', (ev) => {
+        const [mx] = d3.pointer(ev);
+        const at = x.invert(mx);
+        const p = points.reduce((best, q) => (Math.abs(jdDateOf(q.At) - at) < Math.abs(jdDateOf(best.At) - at) ? q : best), points[0]);
+        const box = svg.node().getBoundingClientRect(), wrap = el.parentElement.getBoundingClientRect();
+        const scale = box.width / w;
+        window.jdHover = {
+          left: box.left - wrap.left + x(jdDateOf(p.At)) * scale, top: box.top - wrap.top, height: plotH * scale,
+          width: wrap.width, head: fmtTip(jdDateOf(p.At)), rows: JD_FUNNEL.map((k) => [k, p[k], color[k]]),
+        };
+        dash.draw('funnelTip');
+      })
+      .on('mouseleave', () => { window.jdHover = null; dash.draw('funnelTip'); });
+
+    if (st.status === 'error') {
+      const p = document.createElement('p'); p.className = 'jd-sub';
+      p.textContent = 'The Status History tab could not be read, so only each role’s status now counts.';
+      el.append(p);
+    }
+  });
+
+  dash.draw('funnelTip', (el) => {
+    el.replaceChildren();
+    const hv = window.jdHover;
+    if (!hv) return;
+    const cross = document.createElement('div'); cross.className = 'jd-cross';
+    cross.style.left = hv.left + 'px'; cross.style.top = hv.top + 'px'; cross.style.height = hv.height + 'px';
+    const tip = document.createElement('div'); tip.className = 'jd-tip';
+    const head = document.createElement('div'); head.className = 'jd-tip-head'; head.textContent = hv.head; tip.append(head);
+    for (const [k, n, c] of hv.rows) {
+      const row = document.createElement('div');
+      const sw = document.createElement('span'); sw.className = 'jd-swatch'; sw.style.background = c;
+      const label = document.createElement('span'); label.textContent = `${k} ${n}`;
+      row.append(sw, label); tip.append(row);
+    }
+    tip.style.left = (hv.left + 162 > hv.width ? hv.left - 162 : hv.left + 12) + 'px';
+    tip.style.top = (hv.top + 8) + 'px';
+    el.append(cross, tip);
+  });
+
   // The line under the roles list: which rows show, and the page buttons
   const jdPager = (start, count, total, page, pages) => {
-    document.querySelectorAll('#jd-range').forEach((el) => {
-      el.textContent = total ? `Showing ${start + 1} to ${start + count} of ${total} roles` + (pages > 1 ? `, page ${page + 1} of ${pages}` : '') : '';
-    });
+    // The line is its own drawing (a write from the roles list's drawing would be outside it)
+    window.jdRangeText = total ? `Showing ${start + 1} to ${start + count} of ${total} roles` + (pages > 1 ? `, page ${page + 1} of ${pages}` : '') : '';
+    dash.draw('rangeNote');
     const set = (id, off) => document.querySelectorAll('#' + id).forEach((b) => { b.disabled = off; });
     set('jd-first', page <= 0); set('jd-prev', page <= 0);
     set('jd-next', page >= pages - 1); set('jd-last', page >= pages - 1);
   };
+
+  dash.draw('rangeNote', (el) => { el.textContent = window.jdRangeText || ''; });
 
   dash.draw('rolesBody', (tbody) => {
     const d = dash.data('roles');

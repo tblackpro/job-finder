@@ -161,6 +161,58 @@ class Statuses(unittest.TestCase):
         prof = SB.jf.config.load_profile()
         self.assertTrue(any(h["company"] == "Brightledger" for h in prof.history))
 
+    def test_once_a_day_the_whole_status_column_is_read(self):
+        keys = ["k-today", "k-applied", "k-stale", "k-passed", "k-old"]
+        SB.write_json("data/sheet_status.json", {"order": keys, "roles": {}, "full_read_on": "2000-01-01"})
+        rc, out = SB.cli("statuses", "range")
+        self.assertIn("Read Roles A2:A6 (every role's Status, as once a day", out)
+        # The month old role went to Interviewing: its key is asked for, as any changed row's
+        SB.write_json("out/roles_status_cells.json",
+                      [cells("A", 2, ["New", "Applied", "New", "Passed", "Interviewing"]), cells("V", 2, keys)])
+        self.assertEqual(SB.cli("statuses", "pull")[0], 0)
+        snap = SB.read_json("data/sheet_status.json")
+        self.assertEqual(snap["roles"]["k-old"]["status"], "Interviewing")
+        self.assertEqual(snap["full_read_on"], SB.jf.pipeline.now_local().date().isoformat())
+        rc, out = SB.cli("statuses", "range")
+        self.assertIn("Read Roles A2:A5 (4 roles found in the last 10 days)", out, "the rest of the day, recent rows only")
+
+    def test_status_history_keeps_every_stage_a_role_reached(self):
+        """A role interviewed and then rejected still counts as interviewed."""
+        P = SB.jf.pipeline
+        keys = ["k-today", "k-applied", "k-stale", "k-passed"]
+        days = [P.now_local() + dt.timedelta(days=d) for d in (0, 1, 2)]
+        for day, st in zip(days, ["Applied", "Interviewing", "Rejected"]):
+            T.plan_range(now=day, log=lambda *_: None)
+            raw = [cells("A", 2, ["New", st, "Ignored", "Passed"]), cells("V", 2, keys)]
+            self.assertEqual(T.pull(raw, now=day, log=lambda *_: None), 0)
+        seen = SB.read_json("data/sheet_status.json")["roles"]["k-applied"]["seen"]
+        self.assertEqual(seen, {"Applied": days[0].date().isoformat(), "Interviewing": days[1].date().isoformat(),
+                                "Rejected": days[2].date().isoformat()})
+        rc, out = SB.cli("statuses", "history")
+        self.assertEqual(rc, 0, out)
+        plan = SB.read_json("out/status_history.json")
+        self.assertEqual(plan["rows"], 2)                       # k-applied and k-passed; New and Ignored are not stages
+        first = plan["updates"][0]
+        self.assertEqual(first[0]["rows"], [T.HISTORY_HEADER])
+        body = first[1]["rows"]
+        row = next(r for r in body if r[0] == "'k-applied")
+        self.assertEqual(row[1:3], ["'Brightledger", "'Director of Product"])
+        self.assertEqual(row[4:], [None, days[0].date().isoformat(), days[1].date().isoformat(), None,
+                                   days[2].date().isoformat(), None])
+        self.assertEqual(plan["setup_if_missing"][0], {"kind": "addSheet", "name": "Status History"})
+        self.assertEqual(SB.cli("statuses", "history-written")[0], 0)
+        rc, out = SB.cli("statuses", "history")
+        self.assertIn("no change", out)
+        self.assertFalse(SB.exists("out/status_history.json"))
+        # A role that leaves the history (its row is gone) has its old row cleared
+        snap = SB.read_json("data/sheet_status.json")
+        del snap["roles"]["k-passed"]
+        SB.write_json("data/sheet_status.json", snap)
+        SB.cli("statuses", "history")
+        plan = SB.read_json("out/status_history.json")
+        self.assertEqual(plan["updates"][-1], [{"kind": "writeCells", "sheet": "Status History", "topLeft": "A3",
+                                                "rows": [[None] * 10]}])
+
     def test_written_keeps_the_companies_skip_when_it_was_the_only_edit(self):
         SB.write_json("data/companies_sheet.json", {"rows": [{"row": 2, "name": "X", "searched": True}],
                                                     "read_revision": 10})

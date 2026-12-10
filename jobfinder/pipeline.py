@@ -20,7 +20,7 @@ from . import filters as F
 from .config import (DATA, IS_MAIN, MAIN_OUT, MAIN_PROFILE, OUT, ROOT, Profile, list_profiles, load_settings,
                      workday_enabled)
 from .models import Posting
-from .sources import DETAIL, FETCHERS, FetchError, fetch_linkedin
+from .sources import DETAIL, FETCHERS, SINCE_AWARE, FetchError, fetch_linkedin
 from .store import known_keys, read_source_state
 from .workday_cache import cached_postings, read_cache as read_workday_cache
 
@@ -231,8 +231,8 @@ def same_workday_matches(f: dict) -> bool:
 def _fetch_one(co: dict, terms: list[str], since_days: float, log=print):
     t0 = time.monotonic()
     try:
-        if co["ats"] == "workday":
-            got = FETCHERS["workday"](co, terms, since_days=since_days)
+        if co["ats"] == "workday" or co["ats"] in SINCE_AWARE:
+            got = FETCHERS[co["ats"]](co, terms, since_days=since_days)
         else:
             got = FETCHERS[co["ats"]](co, terms)
         log(f"  {co['name']} ({co['ats']}): {len(got)} postings in {time.monotonic() - t0:.0f}s")

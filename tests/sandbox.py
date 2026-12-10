@@ -32,7 +32,7 @@ SECOND = REPO / "tests" / "fixtures" / "second_profile"
 
 MODULES = ["config", "models", "filters", "http", "sources", "store", "pipeline", "sheet",
            "evaluate", "inbox", "tracker_status", "archive", "companies", "discover",
-           "workday_cache", "profiles", "lock", "__main__"]
+           "workday_cache", "profiles", "lock", "sources_extra", "__main__"]
 
 SETTINGS = """active_profile = "example"
 time_zone = "America/Denver"
