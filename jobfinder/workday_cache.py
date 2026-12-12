@@ -2,9 +2,10 @@
 
 Workday throttles data center networks (Anthropic's cloud and GitHub's runners
 both get "429 Too Many Requests"), but answers a home connection. So a small
-job on the user's own PC reads the Workday companies shortly before each cloud
-run and saves the senior product type roles, with full descriptions, to
-data/workday_cache.json. Cloud runs read that file instead of calling Workday.
+job on the user's own PC reads the Workday companies on its own clock (hourly
+since Dec 12, 2026) ahead of the cloud runs and saves the senior product type
+roles, with full descriptions, to data/workday_cache.json. Cloud runs read that
+file instead of calling Workday.
 
 If the PC is asleep, the cache simply is not refreshed: cloud runs treat those
 companies as waiting, and each company's own lookback window catches up later.
@@ -96,6 +97,9 @@ def refresh(profile: Profile, log=print) -> dict:
     limit_min = float(s.get("workday_refresh_minutes", 20))
     quiet_days = float(s.get("workday_quiet_days", 21))
     batch = int(s.get("workday_batch", 0))
+    # An entry no search has used yet is kept until it is this old, then read again
+    # (Dec 12, 2026: the refresh runs hourly, on its own clock). 0 keeps it until used.
+    max_age = float(s.get("workday_max_age_hours", 6))
     # Same windows as cloud runs: a company the cloud has never processed looks
     # back the full first search; otherwise back to its last cloud search.
     state = read_source_state()
@@ -117,10 +121,13 @@ def refresh(profile: Profile, log=print) -> dict:
         entry = cache["companies"].get(co["name"])
         if co["name"] in stars and last:
             due.append(co)
-        elif entry and (not last or entry.get("fetched_at", "") > last):
+        elif (entry and (not last or entry.get("fetched_at", "") > last)
+              and (max_age <= 0 or _age_hours(entry, now) < max_age)):
             # No search has used this entry yet: keep it rather than read the
             # company again (a first search would repeat itself). The search
             # that uses it moves the window, and the next refresh goes on from there.
+            # Once it is max_age old it is read again, with the same window, so a
+            # search after a long gap (the PC off, search times changed) is fresh.
             waiting.append(co["name"])
         elif entry and is_quiet(entry, now, quiet_days) and _age_hours(entry, now) < QUIET_EVERY_HOURS:
             resting.append(co["name"])

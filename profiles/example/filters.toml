@@ -112,6 +112,9 @@ workday_source = "live"
 # before the next company once past this many minutes; companies it did not
 # reach go first next time. 0 means no limit.
 workday_refresh_minutes = 20
+# Cached roles no search has used yet are kept, not read again, until this many
+# hours old; then read again with the same window. 0 keeps them until a search.
+workday_max_age_hours = 6
 # A company with no title match in this many days is read about once a day
 # instead of every refresh.
 workday_quiet_days = 21

@@ -435,6 +435,25 @@ class WorkdayCache(unittest.TestCase):
         cache = SB.read_json("data/workday_cache.json")
         self.assertEqual([p["title"] for p in cache["companies"]["Quillstone"]["postings"]], ["Director of Product"])
 
+    def test_an_unused_entry_is_read_again_once_it_is_too_old(self):
+        import datetime as dt
+        self.refresh([SB.posting("Quillstone", "Principal Product Manager", source="workday")])
+        cache = SB.read_json("data/workday_cache.json")
+        old = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=7)   # past workday_max_age_hours (6)
+        cache["companies"]["Quillstone"]["fetched_at"] = old.isoformat(timespec="seconds")
+        SB.write_json("data/workday_cache.json", cache)
+        rc, out = self.refresh([SB.posting("Quillstone", "Director of Product", source="workday")])
+        self.assertNotIn("kept, not yet used by a search", out)
+        cache = SB.read_json("data/workday_cache.json")["companies"]["Quillstone"]
+        self.assertEqual([p["title"] for p in cache["postings"]], ["Director of Product"])
+        # 0 turns the age limit off: an unused entry waits for a search however old
+        SB.set_filter("search", "workday_max_age_hours", "0")
+        cache = SB.read_json("data/workday_cache.json")
+        cache["companies"]["Quillstone"]["fetched_at"] = old.isoformat(timespec="seconds")
+        SB.write_json("data/workday_cache.json", cache)
+        rc, out = self.refresh([SB.posting("Quillstone", "Senior Product Manager", source="workday")])
+        self.assertIn("kept, not yet used by a search: Quillstone", out)
+
     def test_failed_refresh_keeps_the_old_entry_and_counts(self):
         self.refresh([SB.posting("Quillstone", "Principal Product Manager", source="workday")])
         self.used_by_a_search()

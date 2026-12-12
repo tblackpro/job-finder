@@ -19,9 +19,11 @@ job boards through a browser and kept breaking: sign in walls, rate limits,
 and runs that failed whenever the computer went to sleep.
 
 ## Summary
-1. **Finds roles** from companies' own job systems (Greenhouse, Ashby, Lever,
-   SmartRecruiters, Workable, iCIMS, Workday, Rippling, Radancy and Avature),
-   in the cloud, at the hours the job seeker picks or on demand.
+1. **Finds roles** from companies' own job systems (17 of them, among them
+   Greenhouse, Ashby, Lever, Workday, iCIMS, Oracle Cloud, Phenom and
+   SuccessFactors), in the cloud, at the hours the job seeker picks or on
+   demand. Each job board is searched once, even if a company is listed twice
+   under different names.
 2. **Screens them in code** for the clear cut rules: title and level, posting
    date, remote or commutable location, pay floor, roles already applied to,
    and job aggregators.
@@ -44,7 +46,8 @@ and runs that failed whenever the computer went to sleep.
    both use only experience the profile confirms.
 8. **Manages the company list from that page too.** Add a company by name or
    careers link, star it, pause or resume it, or remove it; the next search
-   applies the change.
+   applies the change. A name that looks like one already listed, or a link to
+   a listed company's job board, is caught before it is added.
 9. **Tailors any tracked role in one click.** The dashboard's Tailor link opens
    the workbench with the role, its posting and its scores filled in.
 10. **Lets the job seeker run it.** Pick the hours searches run, up to 10 a day,
@@ -65,13 +68,17 @@ and runs that failed whenever the computer went to sleep.
 - **Runs in the cloud at the hours the job seeker picks,** up to 10 a day, or on
   demand. No computer needed, except for Workday.
 - **Workday from a home connection.** Workday throttles cloud networks, so a small
-  background task on a home PC reads Workday companies on its own schedule and
-  saves them; each search uses what it saved last.
+  background task on a home PC reads Workday companies every hour while the PC
+  is on, catching up once when it comes on, and saves them; each search uses
+  what it saved last. It is plain code, so it costs no AI usage.
 - **A lookback window per company.** A company that failed or was skipped catches
   up on its next run, so no posting is lost.
 - **A careful first search.** A newly added company's first search takes every
   open role, however long ago it was posted, and falls back to a 30 day window
   narrowed automatically if that would flood the run.
+- **Each job board is searched once.** A company added a second time under
+  another name is found on the same job board and skipped, with a note in the
+  company list, so its roles are not tracked twice.
 - **Works within each site's limits.** Requests identify themselves honestly. A
   site that refuses automated access is left out, not worked around.
 
@@ -169,8 +176,9 @@ and runs that failed whenever the computer went to sleep.
   cannot be edited that way.
 - **Add a company in one step.** Give a company name, and a careers or job board
   link if there is one. The next search looks up its job feed, adds it to the
-  list and shows what it found under Readable and Run note. The dashboard links
-  here.
+  list and shows what it found under Readable and Run note. A name that looks
+  like a company already listed asks for a second click, and a link to a listed
+  company's job board is refused. The dashboard links here.
 - **Manage companies without the spreadsheet.** Find a company and star it,
   pause or resume its searches, or remove it. A pause or removal counts in the
   very next search, which also updates the tracker.
@@ -225,9 +233,11 @@ and runs that failed whenever the computer went to sleep.
   instead and treats boards as out of scope.
 - **Workday from the cloud.** Workday throttles data center networks (both the
   Claude cloud and GitHub's runners), but answers a home connection. So a small
-  windowless task on a home PC reads the Workday companies on its own schedule
-  and saves the results to `data/workday_cache.json`, which the cloud run
-  scores. If the PC is asleep, those companies simply wait.
+  windowless task on a home PC reads the Workday companies every hour while
+  the PC is on, catching up once when it comes on, and saves the results to
+  `data/workday_cache.json`, which the cloud run scores. Results no search has
+  used are read again after 6 hours, so a search after a long gap still gets
+  recent roles. If the PC is off, those companies simply wait.
 - **One lookback window for everything.** A company that failed or was
   rate limited silently lost postings. Each company now keeps its own window,
   and a company's first search takes every open role, falling back to a 30
@@ -252,7 +262,7 @@ illustration.
 
 ## How it works
 ```
-companies.toml --> fetch feeds (10 job systems) --> title and level --> posting date
+companies.toml --> fetch feeds (17 job systems) --> title and level --> posting date
                                                                            |
 tracker <-- record <-- Claude scores (rubric + profile) <-- dedup <-- location, pay, already applied
    |
@@ -291,7 +301,7 @@ of `companies.toml`. Without a Sheet, `data/roles.csv` is the tracker and
 - [x] Shared rubric and output schema; plan and API evaluator modes
 - [x] Scheduled cloud runs (Opus 5.5, plan mode), at hours set on the workbench
 - [x] Cloud tracker (Claude Sheet) and live dashboard with a sortable grid
-- [x] 950+ companies across health tech, payers, life sciences, payments and SaaS
+- [x] 1,000+ companies across health tech, payers, life sciences, payments and SaaS
 - [x] Per company lookback windows; first search takes every open role
 - [x] Pay midpoint and IC step down scoring rules
 - [x] Skip roles already applied to; skip aggregators
@@ -333,6 +343,13 @@ of `companies.toml`. Without a Sheet, `data/roles.csv` is the tracker and
 - [x] Quiet Workday companies (no title match in `workday_quiet_days`, 21) are
   read about once a day
 - [x] Workday refresh in batches (`workday_batch`, 0 for all), most overdue first
+- [x] Workday refresh on its own clock: hourly from 6 AM to 10 PM on the home PC,
+  caught up once when the PC comes on; cached roles no search has used yet are
+  read again after `workday_max_age_hours` (6), so searches at any time get
+  recent roles
+- [x] Duplicate companies: a job board is searched once, under the first name
+  listed, and the workbench warns when a company being added looks like one
+  already listed or its careers link is a listed company's board
 - [x] Tailor a tracked role: each role on the dashboard has a Tailor link that
   opens the workbench with the role, its posting text and the tracker's scores
   filled in, ready to tailor with no paste and no new score (runs keep the
@@ -388,23 +405,18 @@ Planned improvements, roughly in order. Runs still never apply to jobs or contac
    automated searches today, so they come in only through access the sites
    allow, such as an official partner program.
 
-Optional, to make the Workday refresh faster or lighter if it still runs long:
+Optional, to make the Workday refresh faster if it still runs long:
 
-3. **Workday on its own schedule.** The home PC's refresh runs on its own clock
-   instead of just before each search. Searches take whatever the cache holds;
-   each company keeps its own window, so a company read after a search is
-   caught up by the next one.
-4. **Several Workday servers at once.** Companies sit on different Workday
+3. **Several Workday servers at once.** Companies sit on different Workday
    servers; read one company at a time per server, a few servers in parallel,
    with the same gentle pace on each.
 
 Low priority, left over from earlier work:
 
-5. **The last parked companies.** Seven employers still cannot be read: two on
-   a job system that refuses automated reads, one whose careers site refuses
-   them, two whose sites failed certificate checks from the home PC, and two
-   with no job system found.
-6. **First live use of Dispute score and Update context** on the workbench, to
+4. **The last parked companies.** Three employers still cannot be read: two on
+   a job system that refuses automated reads, and one on a job system with no
+   reader yet.
+5. **First live use of Dispute score and Update context** on the workbench, to
    check that the run picks up the added context.
 
 ## Layout

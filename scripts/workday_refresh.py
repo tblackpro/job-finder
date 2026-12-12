@@ -1,8 +1,9 @@
 """Refresh the Workday cache from this PC and push it.
 
 Workday throttles cloud networks, so this runs on the home PC (a Windows
-scheduled task, shortly before each cloud run) under pythonw.exe: no console
-window that can be closed mid run. Output goes to logs/workday.log.
+scheduled task, hourly from 6 AM to 10 PM, caught up once when the PC comes
+on) under pythonw.exe: no console window that can be closed mid run. Output
+goes to logs/workday.log.
 
 refresh() saves the cache after each company, so a refresh that is stopped (or
 the PC sleeping) keeps what it read; the next one starts where it left off. It
