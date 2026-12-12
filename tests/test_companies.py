@@ -130,6 +130,24 @@ class Failures(unittest.TestCase):
         C.record_failures({"Fernhill Bank": "2026-12-07T12:00:00+00:00"}, {}, log=lambda *a: None)
         self.assertNotIn("Fernhill Bank", SB.read_json("data/source_failures.json"))
 
+    def test_a_cloud_proxy_block_is_not_counted(self):
+        block = "GET https://jobs.example.test/x: <urlopen error Tunnel connection failed: 403 Forbidden (agent proxy: no rule or network setting allows this host)>"
+        lines = []
+        for _ in range(6):
+            self.assertEqual(C.record_failures({}, {"Fernhill Bank": block}, log=lines.append), [])
+        self.assertTrue(enabled()["Fernhill Bank"])
+        self.assertNotIn("Fernhill Bank", SB.read_json("data/source_failures.json"))
+        self.assertIn("not counted as failures: Fernhill Bank", lines[-1])
+
+    def test_a_count_built_from_proxy_blocks_starts_over(self):
+        block = "403 Forbidden (agent proxy: no rule or network setting allows this host)"
+        SB.write_json("data/source_failures.json", {"Fernhill Bank": {"count": 4, "since": "2026-12-10", "last_error": block, "last_at": "2026-12-10"}})
+        C.record_failures({}, {"Fernhill Bank": block}, log=lambda *a: None)
+        self.assertNotIn("Fernhill Bank", SB.read_json("data/source_failures.json"))
+        # A real failure afterwards counts from one
+        C.record_failures({}, {"Fernhill Bank": "HTTP 503"}, log=lambda *a: None)
+        self.assertEqual(SB.read_json("data/source_failures.json")["Fernhill Bank"]["count"], 1)
+
 
 class NoRoles(unittest.TestCase):
     """A searched company with no new role in idle_days is turned off like a failing one."""
@@ -262,6 +280,27 @@ class Writeback(unittest.TestCase):
         rows = plan["updates"][-1][1]["rows"]
         kestrel = next(r for r in rows if r[0] == "Kestrel Labs")
         self.assertEqual((kestrel[3], kestrel[7]), ("https://jobs.example.com/kestrel", "Checking"))
+
+    def test_a_second_name_for_a_searched_board_is_not_searched_again(self):
+        # "Northwind" was queued on the workbench; its lookup found Northwind Pay's own board
+        board = next(c for c in toml() if c["name"] == "Northwind Pay")
+        SB.write_json("out/companies_cells.json", ab([[n, True] for n in TOML[:4]] + [["Northwind", None]]))
+        found = {"northwind": {"input": [None, None], "checked_at": "2026-12-09", "readable": "Yes",
+                               "company": {k: board[k] for k in ("ats", "board", "host", "site") if board.get(k)}}}
+        SB.write_json("data/companies_found.json", found)
+        SB.write_json("out/companies_cells_extra.json", [{"value": {"range": "C6:D6", "rows": {"6": [None, None]}}}])
+        with mock.patch.object(C, "discover", lambda *a, **k: None):
+            rc, out = SB.cli("companies", "pull")
+        self.assertEqual(rc, 0, out)
+        on = enabled()
+        self.assertTrue(on["Northwind Pay"], "the companies.toml row keeps the board")
+        self.assertFalse(on["Northwind"], "the same board is not searched twice")
+        dup = next(c for c in SB.jf.config.load_profile().companies if c["name"] == "Northwind")
+        self.assertEqual(dup["duplicate_of"], "Northwind Pay")
+        plan = C.plan_writeback(toml(), log=lambda *a: None)
+        self.assertEqual(plan["record"]["northwind"]["I"],
+                         "Same job board as Northwind Pay, so not searched again. Remove this row")
+        self.assertNotIn("B", plan["record"]["northwind"], "Searched is the user's box; it is left alone")
 
     def test_long_runs_of_one_value_are_copied_not_rewritten(self):
         edits = C._block_edits("H", 2, ["Yes"] * 40)

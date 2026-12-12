@@ -440,6 +440,46 @@ let removeArmed = '';
 // A queued company is {name, link}; queues saved before Dec 8, 2026 hold names only.
 const coItem = c => (typeof c === 'string' ? {name: c, link: ''} : {name: String((c && c.name) || ''), link: String((c && c.link) || '')});
 const queuedCo = co => queue.companies.some(c => norm(c.name) === norm(co));
+// Another name for a company already listed ("Northwind" for "Northwind Pay"): the words
+// left once filler like Health, Inc or Labs is dropped are the same, or one name's
+// words start the other's. A warning only: different companies can share a word.
+const CO_FILLER = new Set(['health', 'healthcare', 'inc', 'incorporated', 'labs', 'lab', 'ai', 'hq', 'com', 'io', 'technologies', 'technology', 'tech', 'systems', 'group', 'co', 'corp', 'corporation', 'company', 'llc', 'ltd', 'plc', 'holdings', 'software', 'global', 'usa', 'us']);
+function coCore(name) { const w = norm(name).split(' ').filter(Boolean); const c = w.filter(x => !CO_FILLER.has(x)); return c.length ? c : w; }
+function similarCo(name) {
+  if (!sheet) return null;
+  const a = coCore(name); if (!a.length) return null;
+  for (const hit of sheet.companies.values()) {
+    const b = coCore(hit.name); if (!b.length) continue;
+    const [s, l] = a.length <= b.length ? [a, b] : [b, a];
+    if (s.join(' ').length >= 3 && s.every((x, i) => x === l[i])) return hit;
+  }
+  return null;
+}
+// The job board a careers link points to, as the runs record it in Board or Host
+// (jobfinder/discover.py SIGNATURES, the systems with a board token or host)
+const BOARD_SIGNS = [
+  ['Workday', /([a-z0-9-]+\.wd\d+\.myworkdayjobs\.com)/i],
+  ['Greenhouse', /(?:boards|job-boards)(?:-api)?\.greenhouse\.io\/(?:embed\/job_board\?for=|v1\/boards\/)?([a-z0-9-]+)/i],
+  ['Lever', /jobs\.lever\.co\/([a-z0-9-]+)/i],
+  ['Ashby', /jobs\.ashbyhq\.com\/([a-z0-9._-]+)/i],
+  ['SmartRecruiters', /(?:jobs|careers)\.smartrecruiters\.com\/([a-z0-9-]+)/i],
+  ['Workable', /apply\.workable\.com\/([a-z0-9-]+)/i],
+  ['Rippling', /ats\.rippling\.com\/([a-z0-9-]+)/i],
+  ['iCIMS', /([a-z0-9-]+\.icims\.com)/i],
+  ['Taleo', /([a-z0-9-]+\.taleo\.net)/i],
+  ['BambooHR', /([a-z0-9-]+\.bamboohr\.com)/i],
+  ['Eightfold', /([a-z0-9-]+\.eightfold\.ai)/i],
+];
+function linkBoard(link) {
+  for (const [ats, re] of BOARD_SIGNS) { const m = re.exec(link || ''); if (m) return {ats, board: m[1].toLowerCase()}; }
+  return null;
+}
+function boardCo(link) {
+  const b = linkBoard(link); if (!b || !sheet) return null;
+  for (const hit of sheet.companies.values()) if (hit.board && hit.board === b.board) return hit;
+  return null;
+}
+let coConfirm = '';   // a similar name the user chose to add anyway, by clicking again
 
 const state = (t, bad) => { const s = $('status'); s.textContent = t; s.className = bad ? 'err' : 'note'; };
 const ready = () => { $('go').disabled = busy || !sample || !docs.length; if (typeof renderTailor === 'function' && $('tailorGo')) renderTailor(); };
@@ -584,15 +624,22 @@ function mcpWords(e) {
   if (c === 'empty') return 'The tracker answered with no rows, so duplicate and company checks are off for now.';
   return 'The tracker could not be read just now.';
 }
+// Board or Host as the runs write it: a board token, a host, or a careers link
+function boardText(v) {
+  const t = String(v && typeof v === 'object' ? (v.value ?? v.text ?? '') : (v ?? '')).trim().toLowerCase();
+  if (!t) return '';
+  const b = /[\/.]/.test(t) && linkBoard(t);
+  return b ? b.board : t;
+}
 async function loadSheet() {
   if (!mcp) { $('trkState').textContent = 'Tracker checks are not available in this view.'; return null; }
   try {
-    const [roles, cos, abc, favs] = await Promise.all([readCells('Roles', 'V2:V3000'), readCells('Companies', 'A2:B3000'), readCells('Roles', 'A2:C3000'), readCells('Companies', 'J2:J3000').catch(() => ({}))]);
+    const [roles, cos, abc, favs, boards] = await Promise.all([readCells('Roles', 'V2:V3000'), readCells('Companies', 'A2:B3000'), readCells('Roles', 'A2:C3000'), readCells('Companies', 'J2:J3000').catch(() => ({})), readCells('Companies', 'D2:D3000').catch(() => ({}))]);
     const keys = new Map();
     for (const [n, row] of Object.entries(roles)) { const k = String((row && row[0]) || '').replace(/^'/, ''); if (k) keys.set(k, +n); }
-    const companies = new Map();   // normalized name -> {name, searched, favorite}
+    const companies = new Map();   // normalized name -> {name, searched, favorite, board}
     const on = v => v === true || /^true$/i.test(String(v && typeof v === 'object' ? (v.boolean ?? v.value ?? '') : v));
-    for (const [n, row] of Object.entries(cos)) { const c = norm(row && row[0]); if (c) companies.set(c, {name: String(row[0]), searched: on(row[1]), favorite: on(((favs || {})[n] || [])[0])}); }
+    for (const [n, row] of Object.entries(cos)) { const c = norm(row && row[0]); if (c) companies.set(c, {name: String(row[0]), searched: on(row[1]), favorite: on(((favs || {})[n] || [])[0]), board: boardText(((boards || {})[n] || [])[0])}); }
     if (!companies.size) throw {code: 'empty'};   // the Companies tab is never empty: the read failed
     const WORKED = new Set(['Applying', 'Applied', 'Interviewing', 'Offer', 'Rejected', 'Passed']);
     const worked = [];
@@ -914,6 +961,10 @@ function showCompany(co) {
   if (hit) return say(hit.searched ? `${hit.name} is already on your company list and its postings are searched.`
     : `${hit.name} is already on your company list, but Searched is off, so its postings are not searched. Turn it on in the tracker's Companies tab.`, !hit.searched, false);
   if (queuedCo(co)) return say(`${co} is waiting to be added to your company list by the next scheduled search.`, false, false);
+  const same = current && current.meta && boardCo(current.meta.url);
+  if (same) return say(`This posting is on the job board of ${same.name}, already on your company list` + (same.searched ? ', so its postings are searched under that name.' : ', but Searched is off for it. Turn it on in the tracker\'s Companies tab.'), !same.searched, false);
+  const like = similarCo(co);
+  if (like) return say(`${co} is not on your company list by that name, but ${like.name} is. If ${co} is a different company, add it.`, true, true);
   say(`${co} is not on your company list, so its future postings are not searched.`, true, true);
 }
 function summary() {
@@ -1091,7 +1142,9 @@ function applyContext(text, obj, note) {
     if (i < 0 || text.indexOf(f, i + 1) >= 0) { skipped.push(`“${f}” is not in the document exactly once`); continue; }
     const nums = newNumbers(to, known);
     if (nums.length) { skipped.push(`“${to}” adds ${nums.join(', ')}, which you did not write`); continue; }
-    text = text.slice(0, i) + to + text.slice(i + f.length);
+    // A corrected line carries the day it changed, like an added fact (Dec 10, 2026); a removal leaves nothing to mark
+    const marked = to ? `${to.replace(/\s*\((?:added|updated) \d{4}-\d{2}-\d{2}\)\s*$/, '')} (updated ${today()})` : '';
+    text = text.slice(0, i) + marked + text.slice(i + f.length);
     replace.push({find: f, replace: to}); changes.push(`Changed “${f}” to “${to}”`);
   }
   for (const a of (Array.isArray(obj.add) ? obj.add : []).slice(0, 8)) {
@@ -1357,6 +1410,14 @@ $('addForm').addEventListener('submit', async e => {
   if (hit) return tell(hit.searched ? `${hit.name} is already on your company list and its postings are searched.`
     : `${hit.name} is already on your company list, but Searched is off. Turn it on in the tracker's Companies tab.`, !hit.searched);
   if (queuedCo(name)) return tell(`${name} is already waiting for the next run.`, false);
+  const same = link && boardCo(link);
+  if (same) return tell(`That link is the job board of ${same.name}, already on your company list, so its postings are searched under that name.`, true);
+  const like = similarCo(name);
+  if (like && coConfirm !== norm(name)) {
+    coConfirm = norm(name);
+    return tell(`${like.name} is already on your company list. If ${name} is a different company, click Add to the queue again to add it.`, true);
+  }
+  coConfirm = '';
   queue.companies.push({name, link});
   $('addName').value = ''; $('addLink').value = '';
   tell(`${name} is queued.` + (sheet ? '' : ' Your company list could not be checked just now, so the run will skip it if it is already there.'), false);

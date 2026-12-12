@@ -314,6 +314,39 @@ def inbox_from(out):
 
 
 class EvaluatePage(unittest.TestCase):
+    def test_a_company_under_another_name_or_on_a_listed_board_is_caught(self):
+        st = pages.fake_state()
+        st["sheet"]["Companies"][3][3] = "brightledger"          # Brightledger's Ashby board token
+        st["evals"] = [{"ev": pages.evaluation(company="Bright Ledger Co"), "posting": POSTING, "savedAt": "2026-12-07T15:00:00Z",
+                        "meta": {"company": "Bright Ledger Co", "title": "Director of Product", "location": "Remote (US)",
+                                 "at": "2026-12-07", "url": "https://jobs.ashbyhq.com/brightledger/0f3c"}}]
+        js = r"""
+        await T.until(() => T.text('#trkState').startsWith('Tracker read'), 'tracker read');
+        T.click('#recentBody tr.pick');
+        T.out.posting = T.text('#coText'); T.out.postingButton = !T.$('#addCo').classList.contains('hidden');
+        const add = (name, link) => { T.set('#addName', name, 'input'); T.set('#addLink', link || '', 'input'); T.$('#addForm').requestSubmit(); return T.text('#addState'); };
+        T.out.board = add('Kestrel Labs', 'https://jobs.ashbyhq.com/BrightLedger');
+        T.out.similar = add('Northwind');
+        T.out.again = add('Northwind');
+        T.out.unlike = add('Northbeam Payments');
+        T.out.prefix = add('Quill');
+        await T.wait(200);
+        T.out.queue = T.text('#queueBody');
+        """
+        out = run_page(self, pages.evaluate_page(st), js)
+        self.assertEqual(out["posting"], "This posting is on the job board of Brightledger, already on your company list, "
+                                         "so its postings are searched under that name.")
+        self.assertFalse(out["postingButton"], "no button to add it again")
+        self.assertEqual(out["board"], "That link is the job board of Brightledger, already on your company list, "
+                                       "so its postings are searched under that name.")
+        self.assertEqual(out["similar"], "Northwind Pay is already on your company list. If Northwind is a different "
+                                         "company, click Add to the queue again to add it.")
+        self.assertEqual(out["again"], "Northwind is queued.", "a second click adds it anyway")
+        self.assertEqual(out["unlike"], "Northbeam Payments is queued.", "a shared first syllable is not a match")
+        self.assertEqual(out["prefix"], "Quill is queued.", "part of a word is not a match")
+        self.assertNotIn("Kestrel", out["queue"])
+        self.assertIn("Northwind", out["queue"])
+
     def test_profile_tracker_queue_and_company_management(self):
         st = pages.fake_state(evals=[{"ev": pages.evaluation(), "posting": POSTING, "savedAt": "2026-12-07T15:00:00Z",
                                       "meta": {"company": "Northwind Pay", "title": "Director of Product, Money Movement",

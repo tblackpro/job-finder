@@ -41,6 +41,8 @@ from .filters import normalize
 
 SNAPSHOT = DATA / "companies_sheet.json"
 FAILS = DATA / "source_failures.json"
+# The cloud environment's proxy, refusing a host that is not on its allowlist
+PROXY_BLOCK = "agent proxy: no rule or network setting allows this host"
 FOUND = DATA / "companies_found.json"            # written by cloud runs
 FOUND_HOME = DATA / "companies_found_home.json"  # written by the home PC (careers page scans)
 CELLS = OUT / "companies_cells.json"            # readCells of Companies A2:B<n>
@@ -161,7 +163,28 @@ def merge(toml_companies: list[dict], snap: dict | None = None, found: dict | No
             c["enabled"] = False
         elif a == "resume":
             c["enabled"] = True
+    # One job board is searched once. A row added under another name ("Northwind" for
+    # "Northwind Pay") that a lookup finds on a board already searched is skipped,
+    # so its roles are not tracked twice; companies.toml rows come first and win.
+    boards: dict[tuple, str] = {}
+    for c in out:
+        b = board_id(c)
+        if b is None or not c.get("enabled", True):
+            continue
+        if b in boards:
+            c["enabled"] = False
+            c["duplicate_of"] = boards[b]
+        else:
+            boards[b] = c["name"]
     return out
+
+
+def board_id(c: dict) -> tuple | None:
+    """What makes two companies the same feed: ATS, board or host, and Workday site."""
+    where = (c.get("board") or c.get("host") or "").strip().lower()
+    if not c.get("ats") or c.get("ats") == "unknown" or not where:
+        return None
+    return (c["ats"], where, (c.get("site") or "").strip().lower())
 
 
 def _queued_actions() -> dict[str, dict]:
@@ -397,7 +420,15 @@ def record_failures(source_ok: dict, failed: dict[str, str], log=print) -> list[
     today = dt.date.today().isoformat()
     for name in source_ok:
         fails.pop(name, None)
+    blocked = []
     for name, err in failed.items():
+        # The cloud's network proxy refusing a host says nothing about the employer
+        # (Dec 11, 2026): it is not counted, and a count built from such blocks starts over
+        if PROXY_BLOCK in err:
+            blocked.append(name)
+            if PROXY_BLOCK in fails.get(name, {}).get("last_error", ""):
+                fails.pop(name)
+            continue
         f = fails.setdefault(name, {"count": 0, "since": today})
         f["count"] += 1
         f["last_error"] = err[:200]
@@ -425,6 +456,8 @@ def record_failures(source_ok: dict, failed: dict[str, str], log=print) -> list[
         _save(SNAPSHOT, snap)
     for name in newly:
         log(f"  {name}: {MAX_FAILS} failed searches in a row; turned off and unchecked in the Sheet")
+    if blocked:
+        log(f"  Blocked by the cloud network allowlist, not counted as failures: {', '.join(blocked)}")
     return newly
 
 
@@ -508,6 +541,7 @@ def desired(toml_companies: list[dict], snap: dict, state: dict, found: dict) ->
     wd_fails = _wd_fails()
     by_key = {key(c["name"]): c for c in toml_companies}
     off = snap.get("auto_off", {})
+    dupes = {key(c["name"]): c["duplicate_of"] for c in merge(toml_companies, snap, found) if c.get("duplicate_of")}
     out = {}
     for r in snap.get("rows", []):
         if r.get("row") is None:
@@ -545,6 +579,8 @@ def desired(toml_companies: list[dict], snap: dict, state: dict, found: dict) ->
                 v[COL["Searched"]] = False
         elif f and f.get("count"):
             note = f"{f['count']} failed searches in a row. Last error: {f.get('last_error', '')}"
+        if k in dupes:
+            note = f"Same job board as {dupes[k]}, so not searched again. Remove this row"
         v[COL["Readable"]] = readable
         v[COL["Run Note"]] = note
         last = _local(state.get(name))
